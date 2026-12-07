@@ -3,9 +3,10 @@
  *
  * Upstream behavior worth knowing:
  *
- *  - One global, ordered list with a single revision. Reading it needs the `content` role or site
- *    admin; league grants convey nothing. Replacing it is site admin only. Both routes are private
- *    no-store and exist only when Discord OAuth is configured.
+ *  - One global, ordered list with a single revision. Both reading (`GET /editor-templates`) and
+ *    replacing (`PUT /editor-templates`) require the `content` role or site admin; league grants
+ *    convey nothing. Both routes are private no-store and exist only when Discord OAuth is
+ *    configured.
  *  - A save replaces the whole list in the order sent: an item with `id` updates that template, one
  *    without creates a template, and a stored template whose `id` is left out is deleted.
  *  - Checks run in order: shape (plain-text 400 naming the first problem), revision (409
@@ -96,5 +97,5 @@ export async function editorTemplates(opts?: RequestOpts): Promise<EditorTemplat
 }
 
 export async function saveEditorTemplates(input: EditorTemplatesSave, opts?: RequestOpts): Promise<EditorTemplateList> {
-  return listOf(await credentialedRequest("/admin/editor-templates", { method: "PUT", body: input }, opts));
+  return listOf(await credentialedRequest("/editor-templates", { method: "PUT", body: input }, opts));
 }

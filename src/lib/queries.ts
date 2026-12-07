@@ -1332,7 +1332,7 @@ export const queryRoots = {
   info: ["info"] as const,
   /** The banner list behind the site-admin editor. The public copy lives under `home`. */
   announcements: ["announcements"] as const,
-  /** The editor templates list, read by every Markdown editor's menu and the Site Admin editor. */
+  /** The editor templates list, read by every Markdown editor's menu and Content > Editor templates. */
   editorTemplates: ["editorTemplates"] as const,
   standings: ["standings"] as const,
   /**

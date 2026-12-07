@@ -2,18 +2,20 @@ import type { ArticleRecord } from "../api/articles";
 import type { PageMetadata } from "./metadata";
 import { articlePath, httpsImage, publicUrl, SITE_NAME } from "./site.ts";
 import { TOC_LINE } from "../markdownToc.ts";
+import { CALLOUT_EXCERPT_MARKER } from "../markdownCallouts.ts";
 
 /** A short plain-text fallback, never Markdown syntax or an inferred author identity. */
 export function articleExcerpt(body: string): string {
   const plain = body
     .replace(TOC_LINE, " ")
+    .replace(CALLOUT_EXCERPT_MARKER, "$1")
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
     .replace(/^\s*\[[^\]]+\]:.*$/gm, " ")
     .replace(/<[^>]*>/g, " ")
-    .replace(/(^|\n)\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)/g, " ")
+    .replace(/(^|\n)\s*(?:#{1,6}\s+|(?:>\s*)+|[-*+]\s+|\d+\.\s+)/g, " ")
     .replace(/[*_`~|]/g, "")
     .replace(/\s+/g, " ").trim();
   return plain.length > 170 ? `${plain.slice(0, 167).replace(/\s+\S*$/, "")}…` : plain;

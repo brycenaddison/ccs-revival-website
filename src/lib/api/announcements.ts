@@ -56,12 +56,6 @@ export function announcements(opts?: RequestOpts): Promise<Announcement[]> {
   );
 }
 
-export function announcement(id: number, opts?: RequestOpts): Promise<Announcement | null> {
-  return credentialedRequest(`/admin/announcements/${id}`, {}, opts).then(raw =>
-    raw === null ? null : mapAnnouncement(raw),
-  );
-}
-
 export function createAnnouncement(
   input: AnnouncementCreate,
   opts?: RequestOpts,
@@ -110,7 +104,6 @@ export function windowError(startsAt: string | null, endsAt: string | null): str
 /** Namespaced for call sites that want the surface in one object. */
 export const announcementsApi = {
   announcements,
-  announcement,
   createAnnouncement,
   updateAnnouncement,
   deleteAnnouncement,

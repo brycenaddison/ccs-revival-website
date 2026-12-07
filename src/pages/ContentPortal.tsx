@@ -15,11 +15,12 @@
  */
 
 import { useParams } from "react-router-dom";
-import { FileText } from "lucide-react";
+import { FileText, LayoutTemplate } from "lucide-react";
 import { PageShell } from "../components/layout/PageShell";
 import { RequireAuth } from "../components/auth/RequireAuth";
 import { SettingsShell } from "../components/settings/SettingsShell";
 import { ArticlesSection } from "../components/content/ArticlesSection";
+import { EditorTemplatesSection } from "../components/content/EditorTemplatesSection";
 import { CONTENT_ROLE, SITE_ADMIN_ROLE } from "../lib/api";
 import { type SettingsArea } from "../lib/settingsAreas";
 
@@ -36,6 +37,13 @@ const AREA: SettingsArea = {
       // not somewhere anyone wants to write. The form caps its own fields.
       maxWidth: "100%",
       Component: ArticlesSection,
+    },
+    {
+      slug: "editor-templates",
+      label: "Editor templates",
+      icon: LayoutTemplate,
+      description: "Global Markdown snippets inserted from the editor's Templates menu.",
+      Component: EditorTemplatesSection,
     },
   ],
 };

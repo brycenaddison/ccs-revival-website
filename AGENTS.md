@@ -197,7 +197,7 @@ Do not edit that repository or derive data the API already answers.
 - `content/markdown/useMarkdownSession.ts` preserves state/history/selection across remounts,
   view changes and parent echoes. External replacements/`resetKey` clear history and insertion
   bookmarks. Key forms by record/conf; presentation changes wait for IME composition.
-  Image/link/table bookmarks map through intervening edits and collapse when selected text changes.
+  Image/link/table/callout bookmarks map through intervening edits and collapse when selected text changes.
   Reset/unmount invalidates late upload completion. Images open lazy `AssetPickerDialog`
   (`components/media/AssetPickerDialog.tsx`) and insert inline via `insertImage(bookmark, { url, alt, width })`
   using `Markdown.tsx`'s `"width=N"` syntax without extra whitespace; empty alt leaves the caret in
@@ -207,24 +207,31 @@ Do not edit that repository or derive data the API already answers.
   indentation, existing code blocks disable formatting. `MarkdownContextMenu.tsx` forwards to an
   inert Radix trigger; wrapping the source suppresses native touch selection. Shift+right-click
   bypasses it. Menu commands run after close for focus restoration. Primary toolbar controls stay visible and wrap; More contains only inline
-  code, block quote, code block, table, table of contents and horizontal rule. Heading options share styling.
+  code, block quote, callout, code block, table, table of contents and horizontal rule. Heading options share styling.
   `TableSizePicker.tsx` shares an 8x8 pointer/keyboard grid in a Popover; dimensions include the
-  header row. CodeMirror styling is scoped Tailwind; overriding unlayered defaults needs importance.
+  header row. `CalloutPicker.tsx` picks an Obsidian callout type, optional title and static/open/closed
+  folding in the same insertion Popover (`insertCallout` wraps selected text or selects placeholder text).
+  CodeMirror styling is scoped Tailwind; overriding unlayered defaults needs importance.
   A Templates toolbar menu and context submenu list `hooks/useEditorTemplates.ts`'s templates in
   served order, only for the content or site admin role and only when the read returns some (a
   failed read hides them). `insertTemplate` adds a block, one undo step, turning the single
   `{cursor}` placeholder into the caret or `{cursor:Text}` into a selection of Text.
-- `api/editorTemplates.ts` maps `GET /editor-templates` (content role or site admin) and the
-  site-admin whole-list `PUT /admin/editor-templates`, mirroring limits and the placeholder pattern.
+- `api/editorTemplates.ts` maps `GET /editor-templates` and whole-list `PUT /editor-templates`
+  (both content role or site admin), mirroring limits and the placeholder pattern.
   A list it cannot map whole has a null revision and cannot be saved, since a dropped row would read
   as a deletion. `queries.editorTemplates` is private, viewer keyed, under `queryRoots.editorTemplates`.
-  Site Admin > Editor templates (`admin/EditorTemplatesSection.tsx`) edits a local copy and saves it
-  in one request; a newer served revision (including after a 409) shows Load the latest instead of
-  replacing edits. Local checks mirror upstream's; 422 issues use `admin/season/issues.tsx`.
+  Content > Editor templates (`content/EditorTemplatesSection.tsx`, `/content/editor-templates`)
+  edits a local copy and saves it in one request; a newer served revision (including after a 409)
+  shows Load the latest instead of replacing edits. Local checks mirror upstream's; 422 issues use
+  `admin/season/issues.tsx`.
 - `components/Markdown.tsx` is the sole renderer for articles, Info, application notes and
   previews. Raw HTML stays disabled. `patches/` removes remark-gfm's email-autolink regex
   lookbehind, which throws on Safari before 16.4; re-check it when upgrading. Exact image title `width=N` (1–9999) sets display width,
   capped by container with automatic height; other titles remain tooltips.
+  `lib/rehypeCallouts.ts` transforms Obsidian-style callout blockquotes (`> [!type][+-]? Title`,
+  using `lib/markdownCallouts.ts`'s 13 canonical types, aliases, tones and nested/foldable `<details>`
+  support, with icons shared via `content/markdown/calloutIcons.ts`); `articleExcerpt` strips callout
+  markers while keeping custom titles.
   `rehype-slug` IDs headings behind `anchorPrefix` (default `section-`, so none collide with page
   IDs; Info adds the conf because several documents share the page). `lib/rehypeToc.ts` expands
   the first top-level `[TOC]` paragraph (`lib/markdownToc.ts`) into links to those IDs, three

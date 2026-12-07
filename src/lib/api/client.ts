@@ -727,13 +727,6 @@ export function records(
   );
 }
 
-export function articleViews(slug: string, opts?: RequestOpts): Promise<{ article: boolean; views: number }> {
-  return getOne<{ article?: boolean; views?: number }>(`/articles/view/${encodeURIComponent(slug)}`, opts).then(r => ({
-    article: r?.article === true,
-    views: num(r?.views as Numeric, 0),
-  }));
-}
-
 export function bumpArticleView(slug: string, opts?: RequestOpts): Promise<boolean> {
   return post<{ success?: boolean }>(`/articles/view/${encodeURIComponent(slug)}`, undefined, opts)
     .then(r => r?.success === true)
@@ -750,6 +743,5 @@ export const api = {
   teamStats,
   championStats,
   statTotals,
-  articleViews,
   bumpArticleView,
 };

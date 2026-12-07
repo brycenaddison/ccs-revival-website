@@ -3,14 +3,15 @@ import { redo, redoDepth, undo, undoDepth, isolateHistory } from "@codemirror/co
 import { ensureSyntaxTree } from "@codemirror/language";
 import {
   Bold, Code, CodeXml, Heading, ImagePlus, Italic, Link, List, ListChecks, ListOrdered,
-  Minus, Quote, Redo2, Strikethrough, Table, TableOfContents, Undo2, type LucideIcon,
+  MessageSquareText, Minus, Quote, Redo2, Strikethrough, Table, TableOfContents, Undo2, type LucideIcon,
 } from "lucide-react";
 import { TOC_MARKER } from "@/lib/markdownToc";
+import type { CalloutFold, CalloutType } from "@/lib/markdownCallouts";
 import { CURSOR_PLACEHOLDER } from "@/lib/api";
 
 export type CommandId = "undo" | "redo" | "paragraph" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
   | "bold" | "italic" | "strike" | "bullet" | "ordered" | "task" | "link" | "image"
-  | "quote" | "code" | "codeBlock" | "table" | "toc" | "rule";
+  | "quote" | "callout" | "code" | "codeBlock" | "table" | "toc" | "rule";
 export type CommandGroup = "History" | "Headings" | "Inline" | "Lists" | "Insert";
 export interface MarkdownCommand {
   id: CommandId;
@@ -90,6 +91,26 @@ export function insertTable(target: Target, from: number, to: number, { columns,
     ...Array<string>(rows - 1).fill(row(Array<string>(columns).fill("Cell"))),
   ].join("\n");
   return insertBlock(target, from, to, body, 2, 2 + headings[0].length);
+}
+
+export interface CalloutSpec {
+  type: CalloutType;
+  title: string;
+  fold: CalloutFold;
+}
+export function insertCallout(target: Target, from: number, to: number, { type, title, fold }: CalloutSpec) {
+  const foldMark = fold === "open" ? "+" : fold === "closed" ? "-" : "";
+  const cleanTitle = title.replace(/[\r\n]+/g, " ").trim();
+  const header = cleanTitle ? `> [!${type}]${foldMark} ${cleanTitle}` : `> [!${type}]${foldMark}`;
+  const selected = target.state.sliceDoc(from, to);
+  if (selected) {
+    const quoted = selected.replace(/\r\n/g, "\n").split("\n").map(line => (line ? `> ${line}` : ">")).join("\n");
+    const body = `${header}\n${quoted}`;
+    return insertBlock(target, from, to, body, body.length);
+  }
+  const placeholder = "Callout text";
+  const body = `${header}\n> ${placeholder}`;
+  return insertBlock(target, from, to, body, header.length + 3, body.length);
 }
 
 function inline(marker: string, placeholder: string): StateCommand {
@@ -248,6 +269,7 @@ export const commands: readonly MarkdownCommand[] = [
   command("link", "Link", Link, "Insert", undefined, "Mod-k"),
   command("image", "Image", ImagePlus, "Insert"),
   command("quote", "Block quote", Quote, "Insert", lines("quote")),
+  command("callout", "Callout", MessageSquareText, "Insert"),
   command("codeBlock", "Code block", CodeXml, "Insert", codeBlock),
   command("table", "Table", Table, "Insert"),
   {

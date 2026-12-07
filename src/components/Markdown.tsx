@@ -22,9 +22,14 @@
  * those IDs. In-page `#` links stay in the tab; every other link opens a new one.
  */
 
+import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
+import { ChevronRight } from "lucide-react";
+import { CALLOUT_ICONS } from "./content/markdown/calloutIcons";
+import { resolveCallout, type CalloutType } from "../lib/markdownCallouts";
+import { rehypeCallouts } from "../lib/rehypeCallouts";
 import { rehypeToc } from "../lib/rehypeToc";
 
 /** Which rhythm a body reads at. See the presets in `index.css`. */
@@ -36,6 +41,18 @@ function imageWidth(title: string | undefined): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+type CalloutElementProps<T extends "div" | "details" | "summary"> = ComponentPropsWithoutRef<T> & {
+  node?: unknown;
+  "data-callout"?: string;
+  "data-callout-title"?: string;
+  "data-callout-type"?: string;
+};
+
+function calloutIconFor(rawType: string | undefined) {
+  const key = (rawType ?? "note") as CalloutType;
+  return CALLOUT_ICONS[key] ?? CALLOUT_ICONS[resolveCallout(rawType ?? "note").type];
+}
+
 export function Markdown({ body, preset = "notes", anchorPrefix = "section-" }: {
   body: string; preset?: TypesetPreset; anchorPrefix?: string;
 }) {
@@ -43,7 +60,7 @@ export function Markdown({ body, preset = "notes", anchorPrefix = "section-" }: 
     <div className={`typeset typeset-${preset}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeSlug, { prefix: anchorPrefix }], rehypeToc]}
+        rehypePlugins={[rehypeCallouts, [rehypeSlug, { prefix: anchorPrefix }], rehypeToc]}
         components={{
           a: ({ href, children }) => href?.startsWith("#") ? <a href={href}>{children}</a> : (
             <a href={href} target="_blank" rel="noopener noreferrer">
@@ -62,6 +79,39 @@ export function Markdown({ body, preset = "notes", anchorPrefix = "section-" }: 
                 loading="lazy"
                 decoding="async"
               />
+            );
+          },
+          details: ({ node: _node, children, className, ...props }: CalloutElementProps<"details">) => {
+            const isCallout = props["data-callout"] !== undefined;
+            return (
+              <details {...props} className={isCallout ? `group/callout ${className ?? ""}`.trim() : className}>
+                {children}
+              </details>
+            );
+          },
+          summary: ({ node: _node, children, ...props }: CalloutElementProps<"summary">) => {
+            if (props["data-callout-title"] === undefined) return <summary {...props}>{children}</summary>;
+            const Icon = calloutIconFor(props["data-callout-type"]);
+            return (
+              <summary {...props}>
+                <Icon size={16} className="shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{children}</span>
+                <ChevronRight
+                  size={15}
+                  className="shrink-0 transition-transform duration-150 group-open/callout:rotate-90"
+                  aria-hidden="true"
+                />
+              </summary>
+            );
+          },
+          div: ({ node: _node, children, ...props }: CalloutElementProps<"div">) => {
+            if (props["data-callout-title"] === undefined) return <div {...props}>{children}</div>;
+            const Icon = calloutIconFor(props["data-callout-type"]);
+            return (
+              <div {...props}>
+                <Icon size={16} className="shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{children}</span>
+              </div>
             );
           },
           table: ({ children }) => (

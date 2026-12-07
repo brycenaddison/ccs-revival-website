@@ -81,7 +81,7 @@ assert.equal(shell["og:url"], undefined);
 assert.equal(shell.robots, undefined);
 assert.equal(shell["og:image"], `${origin}/android-chrome-512x512.png`);
 assert.equal(shell["og:image:width"], "512");
-for (const path of ["/settings/profile", "/admin", "/league/a/admin", "/content/articles", "/register", "/setup", "/login", "/my-applications", "/team-invitations", "/missing", "/teams/old/ABC"]) {
+for (const path of ["/settings/profile", "/admin", "/league/a/admin", "/content/articles", "/content/editor-templates", "/register", "/setup", "/login", "/my-applications", "/team-invitations", "/missing", "/teams/old/ABC"]) {
   assert.equal(routeMetadata(path, "", origin).noindex, true);
 }
 assert.equal(routeMetadata("/teams/42", "?conf=old", origin).path, "/teams/42");
@@ -105,6 +105,8 @@ assert.equal(articleMetadata({ ...article, kind: "link" }, origin).noindex, true
 assert.equal(articleMetadata({ ...article, author: null }, origin).structuredData?.author, undefined);
 assert.equal(articleExcerpt("![cover](https://example.org/a.png)\nText"), "Text");
 assert.equal(articleExcerpt("[TOC]\n\n## Setup\n\nBody text."), "Setup Body text.");
+assert.equal(articleExcerpt("> [!warning] Roster lock\n> Rosters close Friday."), "Roster lock Rosters close Friday.");
+assert.equal(articleExcerpt("> [!note]-\n> > [!tip] Nested\n> > Inner text."), "Nested Inner text.");
 const png = await readFile(new URL("../static/android-chrome-512x512.png", import.meta.url));
 assert.equal(png.readUInt32BE(16), 512);
 assert.equal(png.readUInt32BE(20), 512);

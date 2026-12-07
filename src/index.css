@@ -113,6 +113,34 @@
   --tier-grandmaster: #c22a33; --tier-challenger: #a37a00;
 }
 
+/*
+ * Obsidian-compatible Markdown callout tones (`lib/markdownCallouts.ts`). Each hue is tuned per
+ * theme so callout titles stay legible on both near-black and white surfaces.
+ */
+[data-theme="dark"] {
+  --callout-blue: #60a5fa;
+  --callout-teal: #2dd4bf;
+  --callout-green: #34d399;
+  --callout-orange: #fbbf24;
+  --callout-red: #f87171;
+  --callout-purple: #a78bfa;
+  --callout-neutral: #9ca3af;
+  --callout-fill: 10%;
+  --callout-border: 28%;
+}
+
+[data-theme="light"] {
+  --callout-blue: #2563eb;
+  --callout-teal: #0f766e;
+  --callout-green: #047857;
+  --callout-orange: #b45309;
+  --callout-red: #dc2626;
+  --callout-purple: #7c3aed;
+  --callout-neutral: #52525b;
+  --callout-fill: 7%;
+  --callout-border: 24%;
+}
+
 /* ── Base (inside layer so Tailwind utilities can override) ── */
 @layer base {
   body {
@@ -465,4 +493,80 @@ input[type="time"]::-webkit-datetime-edit-ampm-field:focus {
 /* A heading reached from a `#` link keeps some air above it instead of touching the scroller's edge. */
 .typeset :where(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: 1rem;
+}
+
+/* Obsidian-style Markdown callouts (`lib/rehypeCallouts.ts` + `components/Markdown.tsx`). */
+.typeset :where([data-callout]) {
+  --callout-color: var(--callout-blue);
+  margin-block-start: var(--typeset-flow);
+  margin-block-end: 0;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in oklab, var(--callout-color) var(--callout-border), var(--border));
+  border-inline-start: 3px solid var(--callout-color);
+  background-color: color-mix(in oklab, var(--callout-color) var(--callout-fill), var(--bg2));
+}
+[data-callout-tone="blue"] { --callout-color: var(--callout-blue); }
+[data-callout-tone="teal"] { --callout-color: var(--callout-teal); }
+[data-callout-tone="green"] { --callout-color: var(--callout-green); }
+[data-callout-tone="orange"] { --callout-color: var(--callout-orange); }
+[data-callout-tone="red"] { --callout-color: var(--callout-red); }
+[data-callout-tone="purple"] { --callout-color: var(--callout-purple); }
+[data-callout-tone="neutral"] { --callout-color: var(--callout-neutral); }
+.typeset > :where([data-callout]:first-child),
+.typeset :where([data-callout-body]) > :where(:first-child) {
+  margin-block-start: 0;
+}
+.typeset :where(li > [data-callout]) {
+  margin-block-start: 0.5em;
+}
+.typeset :where([data-callout-title]) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  font-family: var(--font-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--callout-color);
+}
+.typeset :where(summary[data-callout-title]) {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: calc(var(--radius) - 2px);
+}
+.typeset :where(summary[data-callout-title])::-webkit-details-marker {
+  display: none;
+}
+.typeset :where(summary[data-callout-title]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.typeset :where([data-callout-title] code) {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+  background-color: color-mix(in oklab, var(--callout-color) 16%, transparent);
+}
+.typeset :where([data-callout-title] a) {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+}
+.typeset :where([data-callout-body]) {
+  padding: 0 0.875rem 0.75rem 0.875rem;
+  font-size: 0.95em;
+}
+.typeset :where([data-callout-body] > :where([data-callout])) {
+  margin-block-start: 0.75em;
+}
+.typeset :where([data-callout-body] > :where([data-callout]:first-child)) {
+  margin-block-start: 0.25em;
+}
+@media print {
+  .typeset :where([data-callout]) {
+    break-inside: avoid;
+  }
 }

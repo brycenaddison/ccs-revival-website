@@ -1,5 +1,5 @@
 /**
- * Site Admin > Editor templates: the Markdown snippets content editors insert from the editor's
+ * Content > Editor templates: the Markdown snippets content editors insert from the editor's
  * Templates menu (`lib/api/editorTemplates.ts`).
  *
  * The list is one revisioned document saved whole, so this edits a local copy and saves it in one
@@ -32,10 +32,10 @@ import { queries, queryRoots } from "../../lib/queries";
 import { cn } from "@/lib/cn";
 import { ConfirmButton } from "../ConfirmButton";
 import { MoveButtons } from "../MoveButtons";
-import { MarkdownEditor } from "../content/MarkdownEditor";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsSection";
-import { ErrorLine } from "./adminUi";
-import { IssueList, invalidAt } from "./season/issues";
+import { ErrorLine } from "../admin/adminUi";
+import { IssueList, invalidAt } from "../admin/season/issues";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

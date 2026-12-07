@@ -124,7 +124,7 @@ export function MarkdownToolbar(props: Props) {
       <CommandDropdown {...props} label="Lists" icon={List} ids={["bullet", "ordered", "task"]} />
       <CommandButton {...props} id="link" />
       <CommandButton {...props} id="image" />
-      <CommandDropdown {...props} label="More" icon={Ellipsis} ids={["code", "quote", "codeBlock", "table", "toc", "rule"]} />
+      <CommandDropdown {...props} label="More" icon={Ellipsis} ids={["code", "quote", "callout", "codeBlock", "table", "toc", "rule"]} />
       {templates.length > 0 && (
         <ToolbarMenu
           label="Templates" icon={LayoutTemplate} disabled={!writing}

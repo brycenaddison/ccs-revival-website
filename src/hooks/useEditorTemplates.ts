@@ -6,7 +6,7 @@ import { queries } from "../lib/queries";
 /**
  * The templates a Markdown editor offers, in served order. Only the content and site admin roles
  * can read them, so other editors (league staff on Info, applicants) never send the request. A
- * failed read leaves the menu out rather than putting an error inside a writing tool; Site Admin >
+ * failed read leaves the menu out rather than putting an error inside a writing tool; Content >
  * Editor templates shows the error.
  */
 export function useEditorTemplates(): EditorTemplate[] {

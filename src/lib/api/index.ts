@@ -1,4 +1,4 @@
-export { api, tournaments, teams, teamsForConf, teamDetail, standings, playerStats, teamStats, championStats, statTotals, records, articleViews, bumpArticleView, mapTeamRecord, mapTournament } from "./client";
+export { api, tournaments, teams, teamsForConf, teamDetail, standings, playerStats, teamStats, championStats, statTotals, records, bumpArticleView, mapTeamRecord, mapTournament } from "./client";
 export { gameApi, matchData, matchTimeline, gameContext, gameDraft, mapGameContext, GAME_DRAFT_LOCKOUT_REASONS } from "./game";
 export { mapPhaseRef, placementLabel } from "./phaseRef";
 export type { PhaseRef } from "./phaseRef";
@@ -522,7 +522,6 @@ export type {
 } from "./articles";
 export {
   announcementsApi,
-  announcement,
   announcements,
   createAnnouncement,
   deleteAnnouncement,

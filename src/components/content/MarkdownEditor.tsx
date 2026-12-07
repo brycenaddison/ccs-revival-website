@@ -13,6 +13,7 @@ import { TOOLBAR_BUTTON } from "@/components/ui/toolbar";
 import { commandById, type CommandId } from "./markdown/commands";
 import { MarkdownToolbar } from "./markdown/MarkdownToolbar";
 import { MarkdownContextMenu } from "./markdown/MarkdownContextMenu";
+import { CalloutPicker } from "./markdown/CalloutPicker";
 import { TableSizePicker } from "./markdown/TableSizePicker";
 import { useEditorSize } from "./markdown/useEditorSize";
 import { useMarkdownSession, type MarkdownSession } from "./markdown/useMarkdownSession";
@@ -33,7 +34,8 @@ interface Props {
 }
 type Mode = "write" | "split" | "preview";
 type InsertionDraft = { kind: "link"; bookmark: symbol; text: string; url: string }
-  | { kind: "table"; bookmark: symbol };
+  | { kind: "table"; bookmark: symbol }
+  | { kind: "callout"; bookmark: symbol };
 const DeferredMarkdown = memo(Markdown);
 
 function Source({ session, visible }: { session: MarkdownSession; visible: boolean }) {
@@ -80,12 +82,13 @@ function MarkdownHelp() {
       <PopoverTrigger asChild><button type="button" className={`${TOOLBAR_BUTTON} h-8 text-xs`}>Markdown help</button></PopoverTrigger>
       <PopoverContent align="start" className="max-h-[min(440px,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-24px)] overflow-y-auto text-xs">
         <p className="font-semibold text-text-bright">Write with Markdown</p>
-        <p className="mt-2">Select text, then use the toolbar or right-click to format it. More includes inline code, block quotes, code blocks, tables, a table of contents and horizontal rules. Tab leaves the writing area.</p>
+        <p className="mt-2">Select text, then use the toolbar or right-click to format it. More includes inline code, block quotes, callouts, code blocks, tables, a table of contents and horizontal rules. Tab leaves the writing area.</p>
         <p className="mt-2">Use <code>## Heading</code>, <code>**bold**</code>, <code>*italic*</code>, and <code>[label](/path)</code>. Preview shows what readers will see.</p>
         <p className="mt-2">Shift + right-click opens the browser menu. Touch and long-press keep the phone’s text-selection menu.</p>
+        <p className="mt-2">Callouts use Obsidian syntax: <code>{"> [!note] Optional title"}</code>, with <code>+</code> or <code>-</code> after the bracket for expanded or collapsed sections.</p>
         <p className="mt-2">Table opens a grid to choose columns and rows, including the header row.</p>
         <p className="mt-2">Table of contents adds <code>[TOC]</code> on its own line. Readers see a linked list of the headings there, which stays current as headings change.</p>
-        <p className="mt-2">Templates, when site admins have saved some, inserts a ready-made snippet at the cursor.</p>
+        <p className="mt-2">Templates, when saved in Content &gt; Editor templates, inserts a ready-made snippet at the cursor.</p>
         <p className="mt-2">Images open the asset picker to upload a file, paste a link, or insert from the Media Library, team logos, and game assets at the saved cursor position. {UPLOAD_LIMIT_TEXT}</p>
         <p className="mt-2 break-words">Set image size with <code>{'![Description](image-url "width=256")'}</code> (1–9999 pixels). Images shrink to fit and keep their proportions. Ordinary image titles remain tooltips.</p>
         <p className="mt-2">To resize the editor outside full-screen mode, use "Drag to resize". You can also focus "Drag to resize" then use Up/Down to change height by 32 pixels, or Home/End for the limits.</p>
@@ -152,7 +155,7 @@ function Workspace({ session, state, value, preset, label, fullscreen, mode, set
       </div>
       <Popover open={insertion !== null} onOpenChange={open => { if (!open) closeInsertion(); }}>
         <PopoverAnchor asChild><div className="shrink-0"><MarkdownToolbar state={state} run={run} writing={writing} uploading={uploading} templates={templates} insertTemplate={insertTemplate} /></div></PopoverAnchor>
-        <PopoverContent aria-label={insertion?.kind === "table" ? "Insert table" : "Insert link"} align="start"
+        <PopoverContent aria-label={insertion?.kind === "table" ? "Insert table" : insertion?.kind === "callout" ? "Insert callout" : "Insert link"} align="start"
           className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto"
           onCloseAutoFocus={event => { event.preventDefault(); session.focus(); }}
           onKeyDown={event => {
@@ -160,6 +163,10 @@ function Workspace({ session, state, value, preset, label, fullscreen, mode, set
           }}>
           {insertion?.kind === "table" && <TableSizePicker onCancel={closeInsertion} onInsert={size => {
             session.insertTable(insertion.bookmark, size);
+            setInsertion(null);
+          }} />}
+          {insertion?.kind === "callout" && <CalloutPicker onCancel={closeInsertion} onInsert={spec => {
+            session.insertCallout(insertion.bookmark, spec);
             setInsertion(null);
           }} />}
           {link && <div className="space-y-3">
@@ -248,10 +255,16 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
   }
   function run(id: CommandId) {
     if (session.composing || !commandById[id].available(session.state)) return;
-    if (id === "link" || id === "table") {
+    if (id === "link" || id === "table" || id === "callout") {
       if (insertion) session.cancelBookmark(insertion.bookmark);
       const bookmark = session.bookmark();
-      setInsertion(id === "link" ? { kind: "link", bookmark, text: session.selectedText(), url: "" } : { kind: "table", bookmark });
+      setInsertion(
+        id === "link"
+          ? { kind: "link", bookmark, text: session.selectedText(), url: "" }
+          : id === "table"
+            ? { kind: "table", bookmark }
+            : { kind: "callout", bookmark },
+      );
     } else if (id === "image") {
       if (imagePickerBookmark) session.cancelBookmark(imagePickerBookmark);
       setImagePickerBookmark(session.bookmark());

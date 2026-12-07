@@ -3,7 +3,7 @@ import { EditorState, type Transaction } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder as placeholderExtension } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { canFormat, commandById, commands, escapeDestination, insertInline, insertLink, insertTable, insertTemplate, type CommandId, type TableSize } from "./commands";
+import { canFormat, commandById, commands, escapeDestination, insertCallout, insertInline, insertLink, insertTable, insertTemplate, type CalloutSpec, type CommandId, type TableSize } from "./commands";
 
 interface Options {
   value: string;
@@ -189,6 +189,13 @@ export class MarkdownSession {
     const bookmark = this.bookmarks.get(id);
     if (!bookmark) return false;
     const inserted = insertTable(this, bookmark.from, bookmark.to, size);
+    if (inserted) this.bookmarks.delete(id);
+    return inserted;
+  }
+  insertCallout(id: symbol, spec: CalloutSpec) {
+    const bookmark = this.bookmarks.get(id);
+    if (!bookmark) return false;
+    const inserted = insertCallout(this, bookmark.from, bookmark.to, spec);
     if (inserted) this.bookmarks.delete(id);
     return inserted;
   }
