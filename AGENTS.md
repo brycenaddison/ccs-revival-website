@@ -84,6 +84,8 @@ Do not edit that repository or derive data the API already answers.
   labels one filter (`group` for a pill row). `match/MatchupHeader.tsx` is the two-team header
   card. `CursorPager`/`ShowMore` page cursor lists on `hooks/useCursorPage.ts`; numbered URL pages
   use `ui/pagination` (router links). `stats/StatTile.tsx` is the headline-number tile.
+  `stats/StatTable.tsx` keeps the name and its first `pinned` columns sticky while the rest scroll
+  under a `ScrollRail` above the header; Teams pins only the name, Players Games, Champions Picks.
   `TimeZonePicker` is the searchable IANA zone picker on `ui/combobox` (Popover + Command), the
   combobox for stable local option lists. Its options can be `disabled` with a `detail` reason so
   server-reported unavailable choices stay listed.
@@ -415,10 +417,12 @@ Do not edit that repository or derive data the API already answers.
   sent index; a 403 locks the editor. Its preview is the saved order's `/standings` through
   `queries.manageStandings` (credentialed, keyed apart from the public read); a live what-if needs an
   upstream endpoint. `season/GroupPhaseView.tsx` adds `season/TiebreakerNote.tsx` ("How ties are
-  broken") after its tables and legend, omitted when the read fails, and `GroupTable` adds desktop-only
-  rule columns from `ruleColumns(doc, only?)`, in the league's order, for rules it ranks on that W/L/Win %/Games
+  broken") after its tables and legend, omitted when the read fails, and `GroupTable` adds rule columns
+  from `ruleColumns(doc)`, in the league's order, for rules it ranks on that W/L/Win %/Games
   do not show (series and game differential, game win %, Avg win/Avg loss via `season/AvgGameTime.tsx`).
-  Group tables pass only the two time rules; bracket tables pass every one. Head-to-head has no column.
+  Group and bracket tables show the same columns. Head-to-head has no column.
+  `GroupTable` scrolls inside its card under a `ScrollRail`; on a phone the place folds into the team
+  cell, the one sticky column. Its scroller is `relative` so the headers' `sr-only` labels stay clipped.
 - Accolade definition forms are shared by global site-admin management and league issuance.
   Writes invalidate accolades and profile roots.
 
@@ -711,20 +715,37 @@ Do not edit that repository or derive data the API already answers.
   A fixture holds one registration and the API cannot replace it: failed, uncertain and mismatched
   rooms end at a notice, and room creation never retries automatically. Site Admin > Drafts
   (`admin/drafts/`) saves the revisioned global settings (409 reloads) and pages receipts and
-  creations independently; only receipts can be reprocessed. Receipts have no retry timer: failed
-  and lease-expired `processing` receipts both take Reprocess. Room writes invalidate the schedule
+  creations independently; only receipts can be reprocessed. Receipts have no retry timer: every
+  listed receipt, including lease-expired `processing`, takes Reprocess. Room writes invalidate the schedule
   and drafts roots. Its Game issues list (`queries.draftGameIssues`, opaque cursor) opens
   `DraftCorrectionEditor.tsx` in place; `draftCorrection.ts` owns form state and mirrors the
   server's checks. The list catches only champion mismatches and missing drafts, so the editor is
   addressed by `?series=&game=` (`draftCorrectionLink.ts`) and site admins reach any game from
-  `DraftGames` and the game page's Draft tab. A correction sends picks, bans, first pick and all ten roles (required), with
+  `DraftGames` and the game page's Draft tab. A game no worklist reaches (never delivered) is opened
+  from `?fixture=<scheduleMatchId>` (`DraftFixturePanel.tsx`, `queries.draftFixture`), which lists
+  games 1 to the best-of; only a `ready` room takes a new game. A game opened with `fixture` beside it
+  returns there on Back. The staff DraftPanel and Game issues rows link it for site admins; inbox
+  `review` receipts link through their served `scheduleMatchId` (webhook to the game, fetch to the
+  fixture). The editor shows `proposal`, the newest refused delivery, with Drafter's raw token on
+  unresolved slots, and seeds from it when nothing is stored (unresolved picks stay empty, so the
+  save waits for them; unresolved bans are skipped); with a stored draft, Use this delivery swaps it in.
+  Import from a players' room (`importDraftRoom`, a POST that spends the shared Drafter budget and
+  writes nothing) is held in the editor, not its revision-keyed form: it replaces the form, survives
+  a 409 and is cleared by a save. `draft.url` and `games[].url` are the game's own link and may
+  differ from the series' registered room; the editor's room link field sends `roomUrl` only for an
+  import or to point a game back at the registered room. Series-level links (`draftUrl`, code DMs)
+  stay on the registered room. A new game's patch is `played.patch`, else the delivery's.
+  A correction sends picks, bans, first pick and all ten roles (required), with
   the read's `draft.updatedAt` verbatim (null creates a game); a 409 reloads the editor. There is no
-  revert. Fearless repeats are saved warnings. Saves invalidate drafts, game and schedule roots;
+  revert. Saving resolves review receipts (`resolved`; webhook receipts at once, fetch receipts once
+  every game they carry is stored), so reprocessing one is a 409 `receipt_resolved` that reloads the
+  inbox. Fearless repeats are saved warnings. Saves invalidate drafts, game and schedule roots;
   statistics catch up on their own refresh about 30 seconds later.
 - Draft statistics: no league flag decides them. Champion `seriesPresence`/`blindPickRate` show in
   the Draft group when any row has a `seriesPresence`. A response with any `prioScore` is fearless:
-  pick rate, ban rate and presence are hidden, prio score takes presence's anchor column and the
-  default sort, and `avgFearlessGame` joins the Draft group. Decided per response through
+  pick rate, ban rate and presence are hidden, prio score takes presence's place in the Draft group
+  and the default sort (Picks, the one pinned column, sorts other groups), and `avgFearlessGame`
+  joins the Draft group. Decided per response through
   `StatCell.shownWhen`, `availableGroups`/`availableCells` and `defaultChampionSortKey`; null cells
   render as a dash. `sortByCell` puts nulls last in both directions,
   and stat headers carry `hint` text through `TooltipHint`. Outside the champion statistics, draft
