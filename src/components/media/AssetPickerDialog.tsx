@@ -598,7 +598,7 @@ export default function AssetPickerDialog({
                 </Empty>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(165px,1fr))] gap-2">
                     {(libraryQuery.data?.items ?? []).map(asset => {
                       const picked = selectedUrl === asset.url;
                       return (

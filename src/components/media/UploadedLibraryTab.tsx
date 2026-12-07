@@ -30,9 +30,11 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/cn";
 
 type ViewMode = "grid" | "table";
 type KindFilter = "all" | MediaKind;
@@ -49,7 +51,12 @@ const KIND_OPTIONS: readonly { value: KindFilter; label: string }[] = [
   { value: "audio", label: "Audio" },
 ];
 
-export function UploadedLibraryTab() {
+interface Props {
+  /** Keeps the filter/search bar pinned while the asset grid or table scrolls inside the viewport. */
+  fillViewport?: boolean;
+}
+
+export function UploadedLibraryTab({ fillViewport = false }: Props) {
   const { isSiteAdmin } = useAdminAccess();
   const pages = useCursorPage();
 
@@ -111,146 +118,8 @@ export function UploadedLibraryTab() {
     [categories],
   );
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-text-secondary">
-          First-party broadcast graphics, crew photos, overlays, audio cues, and editorial banners.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setCategoriesOpen(true)}
-          >
-            <FolderCog size={14} aria-hidden="true" />
-            Manage categories
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!configured}
-            onClick={() => setUploadOpen(true)}
-          >
-            <Upload size={14} aria-hidden="true" />
-            Upload assets
-          </Button>
-        </div>
-      </div>
-
-      {list.data && !configured && (
-        <Alert variant="warning">
-          <AlertTitle>Media library storage is not configured</AlertTitle>
-          <AlertDescription>
-            Uploads are disabled until media library storage is configured on the server. Existing
-            catalog metadata remains browsable.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {/* Filter bar */}
-      <div className="space-y-3 rounded-lg border border-border bg-bg2 p-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="lg:col-span-2">
-            <FilterField label="Search">
-              <div className="relative">
-                <Search
-                  size={14}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-dim"
-                />
-                <Input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Title, description, filename, or tag..."
-                  className="pl-8"
-                />
-              </div>
-            </FilterField>
-          </div>
-
-          <FilterField label="Season">
-            <NativeSelect value={conf} onChange={e => setConf(e.target.value)}>
-              <NativeSelectOption value="all">All seasons</NativeSelectOption>
-              <NativeSelectOption value="none">No season (global)</NativeSelectOption>
-              {seasons.map(s => (
-                <NativeSelectOption key={s.conf} value={s.conf}>
-                  {s.name} ({s.conf}){!s.listed ? " (Hidden)" : ""}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </FilterField>
-
-          <FilterField label="Sort">
-            <NativeSelect value={sort} onChange={e => setSort(e.target.value as MediaSort)}>
-              <NativeSelectOption value="newest">Newest first</NativeSelectOption>
-              <NativeSelectOption value="oldest">Oldest first</NativeSelectOption>
-              <NativeSelectOption value="name">Name (A to Z)</NativeSelectOption>
-              <NativeSelectOption value="size">Largest file</NativeSelectOption>
-            </NativeSelect>
-          </FilterField>
-
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <ViewToggle options={VIEW_OPTIONS} value={view} onChange={setView} />
-            <label className="flex cursor-pointer items-center gap-2 pb-1 text-xs text-text-secondary">
-              <Switch
-                size="sm"
-                checked={includeArchived}
-                onCheckedChange={checked => setIncludeArchived(checked)}
-              />
-              <span>Archived</span>
-            </label>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
-          <FilterField label="Category" group>
-            <PillGroup
-              options={categoryOptions}
-              isActive={v => category === v}
-              onSelect={v => setCategory(v)}
-            />
-          </FilterField>
-
-          <FilterField label="Type" group>
-            <PillGroup
-              options={KIND_OPTIONS}
-              isActive={v => kind === v}
-              onSelect={v => setKind(v as KindFilter)}
-            />
-          </FilterField>
-        </div>
-
-        {activeTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-            <span className="mr-1 font-heading text-[10px] text-text-secondary">Tag</span>
-            {tag !== "" && (
-              <button
-                type="button"
-                onClick={() => setTag("")}
-                className="cursor-pointer rounded-full border border-brand/60 bg-brand-light px-2 py-0.5 text-[11px] text-text-bright"
-              >
-                #{tag} ×
-              </button>
-            )}
-            {activeTags
-              .filter(t => t !== tag)
-              .slice(0, 18)
-              .map(t => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTag(t)}
-                  className="cursor-pointer rounded-full border border-border px-2 py-0.5 text-[11px] text-text-secondary transition-colors hover:bg-bg-input hover:text-text-bright"
-                >
-                  #{t}
-                </button>
-              ))}
-          </div>
-        )}
-      </div>
-
+  const results = (
+    <div className={cn(fillViewport ? "p-3.5" : "")}>
       {list.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn't load media assets</AlertTitle>
@@ -274,7 +143,7 @@ export function UploadedLibraryTab() {
           </EmptyHeader>
         </Empty>
       ) : view === "grid" ? (
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5">
           {items.map(asset => {
             const cat = asset.categoryId !== null ? categoryById.get(asset.categoryId) : null;
             const oversized =
@@ -291,10 +160,10 @@ export function UploadedLibraryTab() {
                 <button
                   type="button"
                   onClick={() => setSelectedAsset(asset)}
-                  className="relative block h-40 w-full cursor-pointer border-b border-border p-0 text-left"
+                  className="relative block h-32 w-full cursor-pointer border-b border-border p-0 text-left"
                 >
                   <MediaAssetPreview asset={asset} className="h-full w-full" />
-                  <div className="pointer-events-none absolute top-2 left-2 flex flex-wrap gap-1">
+                  <div className="pointer-events-none absolute top-1.5 left-1.5 flex flex-wrap gap-1">
                     <span className="rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white uppercase">
                       {asset.mediaKind}
                     </span>
@@ -309,7 +178,7 @@ export function UploadedLibraryTab() {
                       </span>
                     )}
                   </div>
-                  <div className="pointer-events-none absolute right-2 bottom-2 flex flex-wrap justify-end gap-1">
+                  <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex flex-wrap justify-end gap-1">
                     {oversized && (
                       <span className="rounded bg-ccs-gold px-1.5 py-0.5 font-heading text-[10px] font-semibold text-black">
                         &gt; 5 MiB
@@ -322,18 +191,18 @@ export function UploadedLibraryTab() {
                   </div>
                 </button>
 
-                <div className="flex flex-1 flex-col justify-between gap-2.5 p-3">
+                <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
                   <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => setSelectedAsset(asset)}
-                      className="block w-full cursor-pointer truncate text-left font-heading text-sm text-text-bright hover:text-brand"
+                      className="block w-full cursor-pointer truncate text-left font-heading text-xs text-text-bright hover:text-brand"
                     >
                       {asset.title}
                     </button>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
                       <Badge variant="muted">{cat ? cat.name : "Uncategorized"}</Badge>
-                      {asset.tags.slice(0, 3).map(t => (
+                      {asset.tags.slice(0, 2).map(t => (
                         <span
                           key={t}
                           className="rounded bg-bg3 px-1.5 py-0.5 text-[10px] text-text-secondary"
@@ -344,7 +213,7 @@ export function UploadedLibraryTab() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
                     <CopyAction
                       text={asset.url}
                       title={`Copy ${asset.title} URL`}
@@ -357,7 +226,7 @@ export function UploadedLibraryTab() {
                       <CopyAction
                         text={formatMarkdownImage(asset.url, asset.title, null)}
                         title={`Copy ${asset.title} Markdown`}
-                        label="Copy Markdown"
+                        label="Copy MD"
                         message={`Copied ${asset.title} Markdown.`}
                         onReport={m => toast.success(m)}
                         onError={m => toast.error(m)}
@@ -482,6 +351,158 @@ export function UploadedLibraryTab() {
       )}
 
       <CursorPager pages={pages} nextCursor={list.data?.nextCursor ?? null} />
+    </div>
+  );
+
+  return (
+    <div className={cn("flex flex-col gap-3", fillViewport && "min-h-0 flex-1")}>
+      <div className="shrink-0 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-text-secondary">
+            First-party broadcast graphics, crew photos, overlays, audio cues, and editorial banners.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCategoriesOpen(true)}
+            >
+              <FolderCog size={14} aria-hidden="true" />
+              Manage categories
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!configured}
+              onClick={() => setUploadOpen(true)}
+            >
+              <Upload size={14} aria-hidden="true" />
+              Upload assets
+            </Button>
+          </div>
+        </div>
+
+        {list.data && !configured && (
+          <Alert variant="warning">
+            <AlertTitle>Media library storage is not configured</AlertTitle>
+            <AlertDescription>
+              Uploads are disabled until media library storage is configured on the server. Existing
+              catalog metadata remains browsable.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Filter bar */}
+        <div className="space-y-2.5 rounded-lg border border-border bg-bg2 p-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="lg:col-span-2">
+              <FilterField label="Search">
+                <div className="relative">
+                  <Search
+                    size={14}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-dim"
+                  />
+                  <Input
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Title, description, filename, or tag..."
+                    className="pl-8"
+                  />
+                </div>
+              </FilterField>
+            </div>
+
+            <FilterField label="Season">
+              <NativeSelect value={conf} onChange={e => setConf(e.target.value)}>
+                <NativeSelectOption value="all">All seasons</NativeSelectOption>
+                <NativeSelectOption value="none">No season (global)</NativeSelectOption>
+                {seasons.map(s => (
+                  <NativeSelectOption key={s.conf} value={s.conf}>
+                    {s.name} ({s.conf}){!s.listed ? " (Hidden)" : ""}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </FilterField>
+
+            <FilterField label="Sort">
+              <NativeSelect value={sort} onChange={e => setSort(e.target.value as MediaSort)}>
+                <NativeSelectOption value="newest">Newest first</NativeSelectOption>
+                <NativeSelectOption value="oldest">Oldest first</NativeSelectOption>
+                <NativeSelectOption value="name">Name (A to Z)</NativeSelectOption>
+                <NativeSelectOption value="size">Largest file</NativeSelectOption>
+              </NativeSelect>
+            </FilterField>
+
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <ViewToggle options={VIEW_OPTIONS} value={view} onChange={setView} />
+              <label className="flex cursor-pointer items-center gap-2 pb-1 text-xs text-text-secondary">
+                <Switch
+                  size="sm"
+                  checked={includeArchived}
+                  onCheckedChange={checked => setIncludeArchived(checked)}
+                />
+                <span>Archived</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-2.5">
+            <FilterField label="Category" group>
+              <PillGroup
+                options={categoryOptions}
+                isActive={v => category === v}
+                onSelect={v => setCategory(v)}
+              />
+            </FilterField>
+
+            <FilterField label="Type" group>
+              <PillGroup
+                options={KIND_OPTIONS}
+                isActive={v => kind === v}
+                onSelect={v => setKind(v as KindFilter)}
+              />
+            </FilterField>
+          </div>
+
+          {activeTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
+              <span className="mr-1 font-heading text-[10px] text-text-secondary">Tag</span>
+              {tag !== "" && (
+                <button
+                  type="button"
+                  onClick={() => setTag("")}
+                  className="cursor-pointer rounded-full border border-brand/60 bg-brand-light px-2 py-0.5 text-[11px] text-text-bright"
+                >
+                  #{tag} ×
+                </button>
+              )}
+              {activeTags
+                .filter(t => t !== tag)
+                .slice(0, 18)
+                .map(t => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTag(t)}
+                    className="cursor-pointer rounded-full border border-border px-2 py-0.5 text-[11px] text-text-secondary transition-colors hover:bg-bg-input hover:text-text-bright"
+                  >
+                    #{t}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {fillViewport ? (
+        <ScrollArea className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-bg2/35 [&_[data-slot=scroll-area-viewport]>div]:block!">
+          {results}
+        </ScrollArea>
+      ) : (
+        results
+      )}
 
       <UploadAssetsDialog
         open={uploadOpen}
