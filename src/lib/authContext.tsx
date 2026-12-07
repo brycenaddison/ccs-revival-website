@@ -126,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (lastProfileId.current !== profileId) {
       queryClient.removeQueries({ predicate: query => query.queryKey[0] === "predictions" &&
         ["private", "manage", "settings"].includes(String(query.queryKey[1])) && query.queryKey[2] !== profileId });
+      queryClient.removeQueries({ queryKey: queryRoots.media });
       lastProfileId.current = profileId;
     }
   }, [identity.profile?.id, queryClient]);

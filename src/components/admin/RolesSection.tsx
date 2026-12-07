@@ -426,7 +426,11 @@ function SiteRolesEditor({
               <span>
                 <span className="text-text-bright">{role}</span>
                 <span className="text-text-dim">
-                  {role === "content" ? " — articles and drafts" : " — reserved viewer role"}
+                  {role === "content"
+                    ? ": articles, drafts, and media library"
+                    : role === "production"
+                      ? ": media library, unlisted team logos, and upcoming/live match codes and draft rooms"
+                      : ": reserved viewer role"}
                 </span>
               </span>
             </label>
@@ -511,8 +515,8 @@ function ScopePicker({
       </div>
       <p className="text-text-dim text-xs mt-2">
         {impliedByAdmin
-          ? "Admin already implies schedule, roster and production in this league."
-          : "Production can see upcoming and live tournament codes and draft rooms, and edits nothing."}
+          ? "Admin already implies schedule and roster in this league."
+          : "Schedule manages match times, codes, and drafts; roster manages teams and Discord setup. Broadcast production access is granted under Site roles above."}
       </p>
     </>
   );

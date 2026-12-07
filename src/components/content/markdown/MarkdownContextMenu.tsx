@@ -35,8 +35,7 @@ export function MarkdownContextMenu({ children, session, state, run, uploading, 
   const item = (command: MarkdownCommand) => (
     <ContextMenuItem key={command.id} disabled={!command.available(state) || command.id === "image" && uploading}
       onSelect={() => {
-        if (command.id === "image") run(command.id);
-        else chosen.current = () => run(command.id);
+        chosen.current = () => run(command.id);
       }}>
       <command.icon size={15} aria-hidden="true" />
       <span>{command.label}</span>

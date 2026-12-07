@@ -8,10 +8,10 @@
  */
 
 import { Link } from "react-router-dom";
-import { ChevronDown, ClipboardList, Coins, FileText, Inbox, Link2, LogOut, Settings, Shield, UserRound, type LucideIcon } from "lucide-react";
+import { ChevronDown, ClipboardList, Coins, FileText, Images, Inbox, Link2, LogOut, Settings, Shield, UserRound, type LucideIcon } from "lucide-react";
 import { useAdminAccess } from "../../lib/adminAccess";
 import { useAuth } from "../../lib/authContext";
-import { CONTENT_ROLE } from "../../lib/api";
+import { CONTENT_ROLE, PRODUCTION_ROLE } from "../../lib/api";
 import { useHasLiveApplication } from "../../hooks/useMyApplications";
 import { useHasInvitations } from "../../hooks/useInvitations";
 import { PlayerAvatar } from "../players/PlayerIdentity";
@@ -61,6 +61,8 @@ interface EntryOpts {
    * in one request anyway.
    */
   canEditContent: boolean;
+  /** Whether to offer `/media` (`admin`, `production`, or `content`). */
+  canAccessMedia: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ export function accountMenuEntries({
   hasInvitations,
   isSiteAdmin,
   canEditContent,
+  canAccessMedia,
   profileId,
 }: EntryOpts): MenuEntry[] {
   return [
@@ -102,6 +105,9 @@ export function accountMenuEntries({
       : []),
     { kind: "item", label: "My Predictions", icon: Coins, to: "/my-predictions" },
     { kind: "item", label: "Settings", icon: Settings, to: "/settings" },
+    ...(canAccessMedia
+      ? [{ kind: "item" as const, label: "Media Library", icon: Images, to: "/media" }]
+      : []),
     ...(canEditContent
       ? [{ kind: "item" as const, label: "Content", icon: FileText, to: "/content" }]
       : []),
@@ -149,6 +155,7 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
     hasInvitations,
     isSiteAdmin,
     canEditContent: isSiteAdmin || hasRole(CONTENT_ROLE),
+    canAccessMedia: isSiteAdmin || hasRole(PRODUCTION_ROLE, CONTENT_ROLE),
   });
 
   return (

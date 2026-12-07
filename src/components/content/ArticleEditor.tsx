@@ -293,6 +293,8 @@ export function ArticleEditor({ article, onSaved, onDeleted, onCancel }: Props) 
           preview="wide"
           label="Header image"
           placeholder="https://.../news/week-1.jpg"
+          allowLibrary
+          defaultTab="library"
         />
       </SettingsRow>
 

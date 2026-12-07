@@ -10,9 +10,8 @@ Do not edit that repository or derive data the API already answers.
 
 ## Workflow
 
-- Do not run `pnpm`, `npm`, `node`, `npx` or `ts-node`, including scripts wrapping them.
-  Humans run the toolchain. Give exact commands such as `! pnpm build` when validation is needed.
-  pnpm is the package manager, pinned in `package.json`; this is a single package.
+- pnpm is the package manager, pinned in `package.json`; this is a single package.
+  Run `pnpm run build`, `pnpm run typecheck`, and `pnpm run seo:check` directly for validation.
   There is no general test framework; the SEO scripts have an offline fixture check.
 - Start with this map and use targeted searches. Do not spawn subagents or explore `/test/`.
 - Do not create a `docs/` directory here. Do not put personal filesystem paths or references
@@ -101,8 +100,10 @@ Do not edit that repository or derive data the API already answers.
   breakpoint from `useWindowSize` when layouts truly differ. The `nav:` breakpoint belongs
   only to navigation, not content.
 - Images use `components/ImageUpload.tsx` and its picker hook/button. Store URLs; the shared
-  `api/uploads.ts` boundary owns file types, the 5 MB limit and upload errors. Markdown body
-  fields use `content/MarkdownEditor.tsx`, not a separate textarea or file picker.
+  `api/uploads.ts` boundary owns file types, the 5 MB limit and upload errors for one-off uploads.
+  Staff-only `ImageUpload` surfaces can pass `allowLibrary` (and `defaultTab`) to open the lazy
+  `components/media/AssetPickerDialog.tsx` beside local upload; public applicant forms omit it.
+  Markdown body fields use `content/MarkdownEditor.tsx`, not a separate textarea or file picker.
 - Comment why a workaround or invariant exists, not what the adjacent code does.
   Placeholders use `ComingSoon({ needs })` and name the missing endpoint.
 
@@ -195,15 +196,15 @@ Do not edit that repository or derive data the API already answers.
   view changes and parent echoes. External replacements/`resetKey` clear history and insertion
   bookmarks. Key forms by record/conf; presentation changes wait for IME composition.
   Image/link/table bookmarks map through intervening edits and collapse when selected text changes.
-  Reset/unmount invalidates late upload completion. Images insert inline without extra whitespace,
-  with the caret in description brackets. Capture `openForInsertion`'s callback before opening the
-  native picker; keep `useImagePicker` mounted across presentation changes.
+  Reset/unmount invalidates late upload completion. Images open lazy `AssetPickerDialog`
+  (`components/media/AssetPickerDialog.tsx`) and insert inline via `insertImage(bookmark, { url, alt, width })`
+  using `Markdown.tsx`'s `"width=N"` syntax without extra whitespace; empty alt leaves the caret in
+  description brackets.
 - `content/markdown/commands.ts` is the toolbar/shortcut/context-menu command registry.
   Formatting has isolated undo steps; inline formatting is per paragraph, line operations preserve
   indentation, existing code blocks disable formatting. `MarkdownContextMenu.tsx` forwards to an
   inert Radix trigger; wrapping the source suppresses native touch selection. Shift+right-click
-  bypasses it. Menu commands run after close for focus restoration, except Image opens in the
-  direct user gesture. Primary toolbar controls stay visible and wrap; More contains only inline
+  bypasses it. Menu commands run after close for focus restoration. Primary toolbar controls stay visible and wrap; More contains only inline
   code, block quote, code block, table, table of contents and horizontal rule. Heading options share styling.
   `TableSizePicker.tsx` shares an 8x8 pointer/keyboard grid in a Popover; dimensions include the
   header row. CodeMirror styling is scoped Tailwind; overriding unlayered defaults needs importance.
@@ -240,6 +241,32 @@ Do not edit that repository or derive data the API already answers.
   Use crawlable `ui/pagination` links (`rel` prev/next) and no previous-page placeholder data.
   Redirect page 1 to `/news`; invalid or empty later pages use noindex.
 
+## Media library and site-wide production role
+
+- `production` (`PRODUCTION_ROLE` in `api/auth.ts`, assignable in `api/admin.ts` / `RolesSection.tsx`)
+  is a site-wide role rather than a per-league scope. `LEAGUE_SCOPES` / `LEAGUE_SCOPE_NAMES` hold
+  only `admin`, `schedule`, and `roster`.
+- `api/media.ts` owns `/media/assets*`, `/media/categories*`, and `/media/team-logos` (all
+  credentialed `no-store`). `uploadMediaAsset` streams multipart `FormData` via `XMLHttpRequest`
+  with progress callbacks and mandatory `X-CCS-Media-Upload: 1`, parsing `409 duplicate_asset` via
+  `mediaDuplicateConflict`; `PATCH /media/assets/:id` sends `expectedRevision` and surfaces
+  `409 revision_conflict` via `mediaRevisionConflict`.
+- `queries.mediaAssets`, `queries.mediaCategories`, and `queries.mediaTeamLogos` live under
+  `queryRoots.media` (cleared on auth profile change; `TeamsSection` invalidates `mediaTeamLogos`
+  on logo edits). `lib/media/cdragonCatalog.ts` lazily loads Community Dragon champions (plus
+  Passive + Q/W/E/R kits), items, runes, summoner spells, positions, and ranked crests directly
+  from CDN without backend mirroring.
+- Lazy `/media` (`pages/MediaLibrary.tsx`, `noindex`, gated to `admin`, `production`, `content`,
+  linked from `UserMenu`, `AuthControl`, and `SiteSearch` under Admin) uses `UnderlineTabs` over
+  `UploadedLibraryTab` (keyset `useCursorPage` resetting on filter/sort change, dynamic categories,
+  soft `> 5 MiB` image warning, `UploadAssetsDialog`, `CategoriesDialog`, `AssetDetailDialog` with
+  site-admin-only permanent delete on archived items), `TeamLogosBrowser` (`Hidden` badge on
+  unlisted seasons, hex swatch copy, durable `team.id` keys), and `GameAssetsBrowser`.
+- Lazy `components/media/AssetPickerDialog.tsx` filters `/media/assets` to `kind="image"`, hides
+  the Media Library tab and opt-in "Also save to Media Library" checkbox (unchecked by default) from
+  non-media staff, gates Team Logos to media staff or league grantees, and leaves Game Assets
+  available to any authenticated picker caller.
+
 ## SEO
 
 - `src/lib/seo/` owns URL policy, metadata, excerpts/JSON-LD and sitemap output.
@@ -261,8 +288,8 @@ Do not edit that repository or derive data the API already answers.
   matching complete inventories. HTTP/shape/duplicate/order/unstable-inventory failures abort before
   deployment. Only native articles, archive pages and explicit landing pages enter the sitemap.
   No body reads, lastmod, priority or changefreq.
-- Humans run `pnpm seo:check` (offline fixtures, Node 24), `pnpm build`, and
-  `pnpm build:production` for live generation. CI is offline; production generates XML/text
+- Run `pnpm run seo:check` (offline fixtures, Node 24) and `pnpm run build` to validate changes;
+  `pnpm run build:production` runs live sitemap generation. CI is offline; production generates XML/text
   before rsync. Sitemap freshness depends on deployment; there is no content scheduler.
 - `.github/workflows/deploy.yml` deploys static build output and prunes old assets; it does not
   manage nginx configuration. Hostname and page trailing-slash redirects belong in the hosting

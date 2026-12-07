@@ -21,8 +21,8 @@
  *    `MarkdownEditor` shares its `useImagePicker` hook to capture the insertion selection earlier.
  */
 
-import { useRef, useState, type ReactNode } from "react";
-import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { ImagePlus, Images, Loader2, Trash2, Upload } from "lucide-react";
 // Imported from the barrel rather than `./uploads` so this stays the only file in `components/` that
 // knows the transport exists at all.
 import {
@@ -31,8 +31,11 @@ import {
   UPLOAD_ACCEPT,
   UPLOAD_MAX_BYTES,
 } from "../lib/api";
+import type { AssetPickerTab } from "./media/AssetPickerDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+const AssetPickerDialog = lazy(() => import("./media/AssetPickerDialog"));
 
 /** The size limit as a sentence, so three call sites don't each do the arithmetic. */
 export const UPLOAD_LIMIT_TEXT = `PNG, JPEG, WebP or GIF, up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.`;
@@ -127,6 +130,9 @@ interface Props {
   /** How the preview is shaped. A logo is square; a header image is a wide crop. */
   preview?: "square" | "wide";
   label?: string;
+  /** Staff-only surfaces can offer choosing from the Media Library, team logos, and game assets. */
+  allowLibrary?: boolean;
+  defaultTab?: AssetPickerTab;
 }
 
 export function ImageUpload({
@@ -136,8 +142,11 @@ export function ImageUpload({
   placeholder = "https://…",
   preview = "square",
   label = "Image",
+  allowLibrary = false,
+  defaultTab = "library",
 }: Props) {
   const picker = useImagePicker(onChange);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const trimmed = value.trim();
 
   const box = preview === "wide" ? "h-14 w-24 object-cover" : "h-14 w-14 object-contain";
@@ -165,6 +174,19 @@ export function ImageUpload({
           )}
           {picker.busy ? "Uploading…" : trimmed === "" ? "Upload an image" : "Replace"}
         </Button>
+
+        {allowLibrary && (
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={picker.busy}
+            onClick={() => setLibraryOpen(true)}
+          >
+            <Images size={13} aria-hidden="true" />
+            Choose from library
+          </Button>
+        )}
 
         {trimmed !== "" && (
           <Button
@@ -217,6 +239,22 @@ export function ImageUpload({
             appears above, that link isn't an image.
           </p>
         </div>
+      )}
+      {allowLibrary && libraryOpen && (
+        <Suspense fallback={null}>
+          <AssetPickerDialog
+            open
+            mode="url"
+            defaultTab={defaultTab}
+            title={`Choose ${label.toLowerCase()}`}
+            onOpenChange={setLibraryOpen}
+            onSelect={picked => {
+              picker.setError(null);
+              const url = maxLength ? picked.url.slice(0, maxLength) : picked.url;
+              onChange(url);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

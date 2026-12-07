@@ -204,7 +204,14 @@ export function ImportApplicationForm({ conf, onDone }: Props) {
       </SettingsRow>
 
       <SettingsRow label="Logo" hint="Optional. The captain can add or replace it from their own page later.">
-        <ImageUpload value={logo} onChange={setLogo} maxLength={APPLICATION_LOGO_MAX} label="Logo" />
+        <ImageUpload
+          value={logo}
+          onChange={setLogo}
+          maxLength={APPLICATION_LOGO_MAX}
+          label="Logo"
+          allowLibrary
+          defaultTab="team-logos"
+        />
       </SettingsRow>
 
       <SettingsRow label="Primary Color">

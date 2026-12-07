@@ -32,12 +32,12 @@ import type { Tournament } from "./types";
 /**
  * Every scope a league grant may carry, mirroring `LEAGUE_SCOPES` upstream.
  *
- * `admin` implies the other three **within its own conf**. Granular grants are separate rows because
- * `league_admins` is keyed by scope, which is why the editor offers all four. `production` is the
- * broadcast crew's read-only grant: upcoming and live tournament codes and draft rooms, nothing else.
- * A row naming any other scope, such as a legacy `stats` grant, fails `isLeagueScope` and drops.
+ * `admin` implies `schedule` and `roster` **within its own conf**. Granular grants are separate
+ * rows because `league_admins` is keyed by scope, which is why the editor offers all three.
+ * A row naming any other scope, such as a retired `production` or legacy `stats` grant, fails
+ * `isLeagueScope` and drops.
  */
-export const LEAGUE_SCOPES = ["admin", "schedule", "roster", "production"] as const;
+export const LEAGUE_SCOPES = ["admin", "schedule", "roster"] as const;
 
 export type LeagueScope = (typeof LEAGUE_SCOPES)[number];
 
@@ -49,7 +49,7 @@ export function isLeagueScope(value: unknown): value is LeagueScope {
 }
 
 /** Site-wide roles the admin API may grant. `admin` is deliberately absent and remains SQL-only. */
-export const ASSIGNABLE_SITE_ROLES = ["content", "viewer"] as const;
+export const ASSIGNABLE_SITE_ROLES = ["content", "production", "viewer"] as const;
 
 export type AssignableSiteRole = (typeof ASSIGNABLE_SITE_ROLES)[number];
 
@@ -82,7 +82,7 @@ export interface DirectoryUser {
   name: string | null;
   handle: string | null;
   avatar: string;
-  /** Site-wide roles. `content` and `viewer` are assignable; `admin` remains hand-written SQL. */
+  /** Site-wide roles. `content`, `production`, and `viewer` are assignable; `admin` remains hand-written SQL. */
   roles: string[];
   leagues: LeagueGrant[];
   /** How many Riot accounts are linked. */

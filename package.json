@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "build:production": "pnpm run build && pnpm run seo:generate",
     "seo:check": "node scripts/check-seo.ts",

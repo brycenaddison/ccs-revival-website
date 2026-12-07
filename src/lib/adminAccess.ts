@@ -85,8 +85,8 @@ export function useAdminAccess(): AdminAccess {
       // Both lists arrive newest-first already — `adminLeagues` sorts, and `LeagueProvider` sorts
       // the public list it stands in for — so this needs no ordering of its own.
       //
-      // Every scope, spelled out rather than left empty. A site admin genuinely holds all four in
-      // every conf, and `hasScope` reads `[]` as "cannot tell" — true enough to pass a check, but it
+      // Every scope, spelled out rather than left empty. A site admin genuinely holds all three in
+      // every conf, and `hasScope` reads `[]` as "cannot tell": true enough to pass a check, but it
       // would make a site admin indistinguishable from a grant on a server too old to report scopes.
       return (allLeagues ?? tournaments).map(t => ({
         conf: t.conf,

@@ -35,6 +35,7 @@ const Settings = lazy(() => import('./pages/Settings'))
 const SiteAdmin = lazy(() => import('./pages/SiteAdmin'))
 const LeagueAdmin = lazy(() => import('./pages/LeagueAdmin'))
 const ContentPortal = lazy(() => import('./pages/ContentPortal'))
+const MediaLibrary = lazy(() => import('./pages/MediaLibrary'))
 const News = lazy(() => import('./pages/News'))
 const Article = lazy(() => import('./pages/Article'))
 const Info = lazy(() => import('./pages/Info'))
@@ -144,6 +145,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                   <Route path="/league/:conf/admin/:section" element={<LeagueAdmin />} />
                   <Route path="/content" element={<ContentPortal />} />
                   <Route path="/content/:section" element={<ContentPortal />} />
+                  <Route path="/media" element={<MediaLibrary />} />
                   {/* The three data pages that used to be full-bleed. They wear the nav now, because a
                       reader who arrives from a Discord embed or a shared link has no other way to the
                       rest of the site; each still carries a small back link at the top of its content.

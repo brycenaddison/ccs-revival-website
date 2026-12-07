@@ -105,7 +105,6 @@ function CommandDropdown({ label, icon, ids, state, run, writing, uploading }: P
     return {
       key: id, label: command.label, icon: command.icon, shortcut: shortcutLabel(command.key),
       disabled: !command.available(state) || id === "image" && uploading,
-      immediate: id === "image",
       run: () => run(id),
     };
   });

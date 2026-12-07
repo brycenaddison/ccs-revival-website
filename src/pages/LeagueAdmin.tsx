@@ -71,8 +71,8 @@ const SECTIONS: readonly LeagueAdminSection[] = [
   },
   {
     slug: "standings",
-    // The order decides who makes playoffs, so upstream accepts only the `admin` grant; `schedule`,
-    // `roster` and `production` grants would be refused.
+    // The order decides who makes playoffs, so upstream accepts only the `admin` grant; `schedule`
+    // and `roster` grants would be refused.
     scope: "admin",
     label: "Tiebreakers",
     icon: ListOrdered,

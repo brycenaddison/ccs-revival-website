@@ -508,6 +508,7 @@ function TeamDetailsForm({ conf, team, onDone, onCancel }: DetailsProps) {
       // statistics views refresh their copy upstream on their own schedule.
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryRoots.teams }),
+        qc.invalidateQueries({ queryKey: queryRoots.mediaTeamLogos }),
         qc.invalidateQueries({ queryKey: queryRoots.standings }),
         qc.invalidateQueries({ queryKey: queryRoots.season }),
         qc.invalidateQueries({ queryKey: queryRoots.schedule }),
@@ -554,7 +555,14 @@ function TeamDetailsForm({ conf, team, onDone, onCancel }: DetailsProps) {
       </SettingsRow>
 
       <SettingsRow label="Logo" hint="A square image works best.">
-        <ImageUpload value={logo} onChange={setLogo} maxLength={TEAM_LOGO_MAX} label="Logo" />
+        <ImageUpload
+          value={logo}
+          onChange={setLogo}
+          maxLength={TEAM_LOGO_MAX}
+          label="Logo"
+          allowLibrary
+          defaultTab="team-logos"
+        />
       </SettingsRow>
 
       <SettingsRow

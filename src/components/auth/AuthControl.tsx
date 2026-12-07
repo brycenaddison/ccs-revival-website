@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAdminAccess } from "../../lib/adminAccess";
 import { useAuth } from "../../lib/authContext";
-import { CONTENT_ROLE } from "../../lib/api";
+import { CONTENT_ROLE, PRODUCTION_ROLE } from "../../lib/api";
 import { queries } from "../../lib/queries";
 import { DISCORD_INVITE } from "../../lib/siteLinks";
 import { useHasLiveApplication } from "../../hooks/useMyApplications";
@@ -64,6 +64,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
   const { isAuthenticated, profile, loading, login, linkRiot, canLinkRiot, logout, hasRole } = useAuth();
   const { isSiteAdmin } = useAdminAccess();
   const canEditContent = isSiteAdmin || hasRole(CONTENT_ROLE);
+  const canAccessMedia = isSiteAdmin || hasRole(PRODUCTION_ROLE, CONTENT_ROLE);
 
   /**
    * Whether *any* league is taking applications right now — answered for both session states.
@@ -167,6 +168,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
           hasInvitations,
           isSiteAdmin,
           canEditContent,
+          canAccessMedia,
         }).map((entry, i) => {
           if (entry.kind === "divider") {
             return <div key={`divider-${i}`} role="separator" className="border-t border-border" />;

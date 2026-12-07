@@ -37,6 +37,9 @@ import {
   leagueInfo,
   manageArticles,
   manageLeagueInfo,
+  mediaAssets,
+  mediaCategories,
+  mediaTeamLogos,
   gameCandidates,
   gameContext,
   matchCodes,
@@ -99,6 +102,8 @@ import {
   type FeedPage,
   type FeedQuery,
   type ManageQuery,
+  type MediaAssetsQuery,
+  type TeamLogosQuery,
   GUILD_SEARCH_MIN,
   PROFILE_SEARCH_MIN,
   type Role,
@@ -1258,10 +1263,40 @@ export const queries = {
       enabled: matchId !== null,
       staleTime: 0,
     }),
+
+  /**
+   * Media Asset Library reads: private, `no-store` responses keyed under `queryRoots.media`.
+   * Kept brief (30 seconds) so staff browsing stays snappy while uploads, category edits, and
+   * metadata changes invalidate `queryRoots.media` immediately.
+   */
+  mediaAssets: (filters: MediaAssetsQuery = {}) =>
+    query({
+      queryKey: ["media", "assets", filters] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => mediaAssets(filters, { signal }),
+      staleTime: 30_000,
+    }),
+
+  mediaCategories: () =>
+    query({
+      queryKey: ["media", "categories"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => mediaCategories({ signal }),
+      staleTime: 30_000,
+    }),
+
+  mediaTeamLogos: (filters: TeamLogosQuery = {}) =>
+    query({
+      queryKey: ["media", "team-logos", filters] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => mediaTeamLogos(filters, { signal }),
+      staleTime: MINUTE,
+    }),
 };
 
 /** Key prefixes, for invalidating a whole family on refresh. */
 export const queryRoots = {
+  media: ["media"] as const,
+  mediaAssets: ["media", "assets"] as const,
+  mediaCategories: ["media", "categories"] as const,
+  mediaTeamLogos: ["media", "team-logos"] as const,
   resultsWebhooks: ["resultsWebhooks"] as const,
   predictions: ["predictions"] as const,
   rosterPlayers: ["rosterPlayers"] as const,

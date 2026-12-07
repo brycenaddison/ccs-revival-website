@@ -1,8 +1,11 @@
-import { memo, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, GripHorizontal, Maximize2 } from "lucide-react";
 import type { EditorState } from "@codemirror/state";
 import { Markdown, type TypesetPreset } from "../Markdown";
-import { UPLOAD_LIMIT_TEXT, useImagePicker } from "../ImageUpload";
+import { UPLOAD_LIMIT_TEXT } from "../ImageUpload";
+import type { PickedImageAsset } from "../media/AssetPickerDialog";
+
+const AssetPickerDialog = lazy(() => import("../media/AssetPickerDialog"));
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -83,7 +86,7 @@ function MarkdownHelp() {
         <p className="mt-2">Table opens a grid to choose columns and rows, including the header row.</p>
         <p className="mt-2">Table of contents adds <code>[TOC]</code> on its own line. Readers see a linked list of the headings there, which stays current as headings change.</p>
         <p className="mt-2">Templates, when site admins have saved some, inserts a ready-made snippet at the cursor.</p>
-        <p className="mt-2">Images go inline at the saved cursor position without adding line breaks. Type a description between the empty square brackets. {UPLOAD_LIMIT_TEXT}</p>
+        <p className="mt-2">Images open the asset picker to upload a file, paste a link, or insert from the Media Library, team logos, and game assets at the saved cursor position. {UPLOAD_LIMIT_TEXT}</p>
         <p className="mt-2 break-words">Set image size with <code>{'![Description](image-url "width=256")'}</code> (1–9999 pixels). Images shrink to fit and keep their proportions. Ordinary image titles remain tooltips.</p>
         <p className="mt-2">To resize the editor outside full-screen mode, use "Drag to resize". You can also focus "Drag to resize" then use Up/Down to change height by 32 pixels, or Home/End for the limits.</p>
       </PopoverContent>
@@ -209,9 +212,8 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
   const [fullscreen, setFullscreen] = useState(false);
   const [mode, setMode] = useState<Mode>("write");
   const [insertion, setInsertion] = useState<InsertionDraft | null>(null);
+  const [imagePickerBookmark, setImagePickerBookmark] = useState<symbol | null>(null);
   const sizing = useEditorSize(size);
-  const picker = useImagePicker(() => { });
-  const uploadBookmark = useRef<symbol | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const sourceId = useId();
   const templates = useEditorTemplates();
@@ -229,6 +231,21 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
       setFullscreen(open);
     });
   }
+  function closeImagePicker() {
+    if (imagePickerBookmark) session.cancelBookmark(imagePickerBookmark);
+    setImagePickerBookmark(null);
+    session.focus();
+  }
+  function applyImage(picked: PickedImageAsset) {
+    const bookmark = imagePickerBookmark;
+    setImagePickerBookmark(null);
+    if (!bookmark) return;
+    session.afterComposition(() => {
+      if (!session.insertImage(bookmark, picked)) return;
+      changeMode("write");
+      session.focus();
+    });
+  }
   function run(id: CommandId) {
     if (session.composing || !commandById[id].available(session.state)) return;
     if (id === "link" || id === "table") {
@@ -236,17 +253,8 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
       const bookmark = session.bookmark();
       setInsertion(id === "link" ? { kind: "link", bookmark, text: session.selectedText(), url: "" } : { kind: "table", bookmark });
     } else if (id === "image") {
-      if (picker.busy) return;
-      if (uploadBookmark.current) session.cancelBookmark(uploadBookmark.current);
-      const bookmark = session.bookmark();
-      uploadBookmark.current = bookmark;
-      picker.openForInsertion(url => {
-        session.afterComposition(() => {
-          if (!session.insertImage(bookmark, url)) return;
-          changeMode("write");
-          session.focus();
-        });
-      });
+      if (imagePickerBookmark) session.cancelBookmark(imagePickerBookmark);
+      setImagePickerBookmark(session.bookmark());
     } else {
       session.run(id);
       session.focus();
@@ -258,17 +266,19 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
     session.focus();
   }
   useLayoutEffect(() => { session.onAction = run; });
-  useEffect(() => { setInsertion(null); }, [resetKey]);
+  useEffect(() => {
+    setInsertion(null);
+    setImagePickerBookmark(null);
+  }, [resetKey]);
   const workspace = <Workspace session={session} state={state} value={value} preset={preset} label={ariaLabel}
     fullscreen={fullscreen} mode={mode} setMode={changeMode} exit={() => changeFullscreen(false)} sizing={sizing}
-    run={run} uploading={picker.busy} uploadError={picker.error} insertion={insertion} setInsertion={setInsertion} sourceId={sourceId}
+    run={run} uploading={false} uploadError={null} insertion={insertion} setInsertion={setInsertion} sourceId={sourceId}
     templates={templates} insertTemplate={insertTemplate} />;
 
   return (
     <TooltipProvider delayDuration={300}>
       <Dialog open={fullscreen} onOpenChange={changeFullscreen}>
         <div ref={container} className="min-w-0">
-          {picker.field}
           {fullscreen ? <div style={{ height: sizing.height }} aria-hidden="true" /> : workspace}
         </div>
         {fullscreen && <DialogContent
@@ -284,6 +294,16 @@ export function MarkdownEditor({ value, onChange, size = "document", placeholder
           onEscapeKeyDown={event => { event.preventDefault(); changeFullscreen(false); }}
         >{workspace}</DialogContent>}
       </Dialog>
+      {imagePickerBookmark !== null && (
+        <Suspense fallback={null}>
+          <AssetPickerDialog
+            open
+            mode="markdown"
+            onOpenChange={open => { if (!open) closeImagePicker(); }}
+            onSelect={applyImage}
+          />
+        </Suspense>
+      )}
     </TooltipProvider>
   );
 }

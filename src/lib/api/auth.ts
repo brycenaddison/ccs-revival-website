@@ -56,17 +56,17 @@ export interface AdminLeague {
   conf: string;
   name: string;
   /**
-   * Every scope the caller may actually **use** in this conf — not just the grant's own row.
+   * Every scope the caller may actually **use** in this conf, not just the grant's own row.
    *
-   * `admin` implies `schedule`, `roster` and `production`, so a single row does not answer "may this
-   * person review a roster"; a client reading only the row would have to reimplement that implication.
+   * `admin` implies `schedule` and `roster`, so a single row does not answer "may this person
+   * review a roster"; a client reading only the row would have to reimplement that implication.
    * Where two grants name one conf, both carry the same union, so a page reads it off whichever it
    * holds.
    *
    * **Presentation only.** It exists so a page can hide a control the viewer cannot use instead of
    * offering it and letting the API answer `403`. The server still guards every route.
    *
-   * `[]` on a deployment older than the field — which is why callers go through `hasScope` rather
+   * `[]` on a deployment older than the field, which is why callers go through `hasScope` rather
    * than testing membership directly. An empty list means "cannot tell", not "no access", and reading
    * it as the latter would hide every control from everybody mid-rollout.
    */
@@ -74,7 +74,7 @@ export interface AdminLeague {
 }
 
 /** The league scope vocabulary. Duplicated from `admin.ts` so this module needs no import from it. */
-export const LEAGUE_SCOPE_NAMES = ["admin", "schedule", "roster", "production"] as const;
+export const LEAGUE_SCOPE_NAMES = ["admin", "schedule", "roster"] as const;
 
 export type LeagueScopeName = (typeof LEAGUE_SCOPE_NAMES)[number];
 
@@ -153,6 +153,12 @@ export const SITE_ADMIN_ROLE = "admin";
  * admin could grant themselves the role in one request anyway.
  */
 export const CONTENT_ROLE = "content";
+
+/**
+ * Broadcast production access: Media Library, unlisted team logos, and upcoming/live tournament
+ * codes and draft rooms across all published phases.
+ */
+export const PRODUCTION_ROLE = "production";
 
 export const ANONYMOUS: Identity = {
   authenticated: false,

@@ -14,6 +14,12 @@ interface Options {
 }
 interface Bookmark { from: number; to: number }
 
+export interface ImageInsertSpec {
+  url: string;
+  alt?: string;
+  width?: number | null;
+}
+
 /** A session outlives its view. Portals may replace the view, never its state/history. */
 export class MarkdownSession {
   state: EditorState;
@@ -154,11 +160,23 @@ export class MarkdownSession {
     const { from, to } = this.state.selection.main;
     return this.state.sliceDoc(from, to);
   }
-  insertImage(id: symbol, url: string) {
+  insertImage(id: symbol, spec: string | ImageInsertSpec) {
     const bookmark = this.bookmarks.get(id);
     if (!bookmark) return false;
     this.bookmarks.delete(id);
-    insertInline(this, bookmark.from, bookmark.to, `![](${escapeDestination(url)})`, 2);
+    const url = typeof spec === "string" ? spec : spec.url;
+    const alt = (typeof spec === "string" ? "" : (spec.alt ?? ""))
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[[\]]/g, "")
+      .trim();
+    const width = typeof spec === "string" ? null : spec.width;
+    const widthSuffix =
+      width !== null && width !== undefined && Number.isInteger(width) && width >= 1 && width <= 9999
+        ? ` "width=${width}"`
+        : "";
+    const body = `![${alt}](${escapeDestination(url)}${widthSuffix})`;
+    // Empty alt leaves the caret inside `[]`; populated alt puts the caret right after the image.
+    insertInline(this, bookmark.from, bookmark.to, body, alt === "" ? 2 : body.length);
     return true;
   }
   insertLink(id: symbol, label: string, url: string) {

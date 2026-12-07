@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type To } from "react-router-dom";
 import { ArrowUpRight, LoaderCircle, Moon, Shield, type LucideIcon } from "lucide-react";
-import { CONTENT_ROLE, errorMessage, PROFILE_SEARCH_MAX, PROFILE_SEARCH_MIN } from "../../lib/api";
+import { CONTENT_ROLE, errorMessage, PRODUCTION_ROLE, PROFILE_SEARCH_MAX, PROFILE_SEARCH_MIN } from "../../lib/api";
 import { useAuth } from "../../lib/authContext";
 import { useAdminAccess } from "../../lib/adminAccess";
 import { useLeague, useSeasonLink } from "../../lib/leagueContext";
@@ -50,6 +50,7 @@ function useShortcuts(): Shortcut[] {
     hasInvitations,
     isSiteAdmin,
     canEditContent: isSiteAdmin || auth.hasRole(CONTENT_ROLE),
+    canAccessMedia: isSiteAdmin || auth.hasRole(PRODUCTION_ROLE, CONTENT_ROLE),
   });
 
   return [
@@ -60,7 +61,7 @@ function useShortcuts(): Shortcut[] {
     ...(auth.isAuthenticated ? account.flatMap(entry =>
       entry.kind === "item" && entry.to && !entry.disabled
         ? [{
-          group: entry.to === "/content" || entry.to === "/admin" ? "Admin" as const : "Your Pages" as const,
+          group: entry.to === "/content" || entry.to === "/admin" || entry.to === "/media" ? "Admin" as const : "Your Pages" as const,
           label: SHORTCUT_LABELS[entry.to] ?? entry.label, to: entry.to, icon: entry.icon,
         }] : [],
     ) : []),
