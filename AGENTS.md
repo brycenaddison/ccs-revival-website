@@ -131,20 +131,26 @@ Do not edit that repository or derive data the API already answers.
 - `RouteErrorBoundary.tsx` resets by pathname; stale chunk recovery reloads once. The deployment
   retains old hashed assets for seven days so open tabs survive a release.
 - `lib/tabs.ts` and season-link helpers own navigation. NavBar's desktop/mobile CCS logo links
-  Home with the current season and closes the mobile menu. News is seasonless; its links
-  drop conf and its nav hides the season picker.
+  Home with the current season and closes the mobile menu. News and the application routes
+  (`/register`, `/my-applications`, `/team-invitations`) are seasonless and hide the season picker.
 - `components/auth/SetupGate.tsx` is the route-tree hard gate for incomplete signed-in profiles.
   Keep the setup flow mounted through its second step until explicit navigation.
-  `lib/authContext.tsx` owns cookie identity/OAuth; `api/auth.ts` maps `/auth/me`,
+  `lib/authReturnTo.ts` persists validated relative deep links in `sessionStorage` (and passes
+  `returnTo` on `auth.loginUrl`) so OAuth callbacks and `/setup` return players to their intended
+  page (such as `/team-invitations`).
+  `lib/authContext.tsx` owns cookie identity/OAuth and clears private predictions, media,
+  applications and invitations caches on profile change; `api/auth.ts` maps `/auth/me`,
   including nickname, pronouns, pronunciation and `setupRequired`.
 - `auth/UserMenu.tsx` + `AuthControl.tsx` share desktop/mobile account actions; the desktop menu
   is a Radix `DropdownMenu` whose trigger and the drawer's name row show the session's Discord avatar
   through `PlayerAvatar` (20px in the trigger so it matches the neighboring buttons). Join CCS uses
   `DISCORD_INVITE` from `lib/siteLinks.ts`; Apply Now links to `/register` while
   applications are open (public home flag for anonymous visitors, open-seasons read when signed in).
-  `useHasInvitations` offers Team Invitations for a nonempty inbox,
-  including answered invitations; the private query is keyed by viewer profile ID. Keep the
-  bot-linked `/team-invitations` route stable. `useHasLiveApplication` gates My Applications.
+  `useInvitationSummary` (`hooks/useInvitations.ts`) drives Team Invitations and pending count badges
+  on the account menu and mobile menu button for a nonempty inbox, including answered invitations;
+  the private query is keyed by viewer profile ID. Keep the bot-linked `/team-invitations` route
+  stable. `useHasLiveApplication` gates My Applications using `queries.myAllApplications` (with
+  fallback to open-season per-conf reads).
 
 ## Search and shared controls
 
@@ -349,14 +355,15 @@ Do not edit that repository or derive data the API already answers.
 - `api/seasonView.ts` reads public resolved `GET /:conf/season`, excluding unpublished phases.
   `api/season.ts` reads site-admin structure `GET /:conf/phases`, preserving nulls meaning
   inherit. They are not interchangeable: an editor using resolved values turns inheritance into overrides.
-- `pages/LeagueAdmin.tsx` filters section registries before SettingsShell. Info, Applications,
-  Accolades and Tiebreakers need league admin; Teams and Discord need roster; Schedule/Bracket/Predictions need schedule; site
-  admins see all.
+- `pages/LeagueAdmin.tsx` filters section registries before SettingsShell. Info, Accolades and
+  Tiebreakers need league admin; Applications, Teams and Discord need roster (Applications gates
+  the Info-backed intake notes editor and rulebook warning to admin); Schedule/Bracket/Predictions
+  need schedule; site admins see all.
   Hidden direct links redirect to the first allowed section; no allowed sections shows a notice.
   The `production` scope is the broadcast crew's read-only view of codes and draft rooms on match
   pages; it opens no section here.
-  The API permits roster on application review, while this UI requires admin; UI filtering is not
-  an authorization boundary. Do not link ordinary league staff to inaccessible site-admin controls.
+  UI filtering is not an authorization boundary. Do not link ordinary league staff to inaccessible
+  site-admin controls.
 - `SettingsShell` renders section registries for profile, site and league areas; add sections
   through their registry. Settings pages take the full width; desktop navigation is a sticky
   `ui/sidebar` column (`collapsible="none"`) anchored at the page's left edge. A section's
@@ -435,22 +442,37 @@ Do not edit that repository or derive data the API already answers.
 
 ## Team applications and roster identities
 
-- `components/apply/` is the shared applicant UI. Register starts applications; My Applications
-  resumes existing ones across open seasons using per-conf queries, omitting empty sections.
-  Both reuse `ApplicationCard`. Team Invitations is the other half of the workflow.
-- Authority follows `submittedByProfileId`, not the owner role. Readiness has no owner blocker:
-  require two contacts and verified Riot accounts for every starter/sub, not nonplaying contacts/owners.
+- `components/apply/` is the shared applicant UI. Register starts applications (syncing `?conf=`,
+  previewing open seasons anonymously via `queries.publicOpenApplicationSeasons` when supported,
+  and showing a pending-invitation banner when applicable); My Applications reads
+  `queries.myAllApplications` (preserving visibility after intake closes, falling back to
+  open-season per-conf reads on 404). Both reuse `ApplicationCard`. Team Invitations is the other
+  half of the workflow, prompting unverified playing invitees to verify a Riot account inline or
+  via Settings -> Connections and locking responses on non-draft applications.
+- Authority follows `submittedByProfileId`, not the owner role. Readiness mirrors upstream's
+  `publicationIssues`: require one owner, two contacts, five starters, at most five subs, no
+  pending invites, and verified Riot accounts for every starter/sub (not nonplaying contacts/owners).
   The local checklist is guidance; the API's submit 409 is authoritative.
-  `rulesAcknowledged`/`ticketOpened` in applicationMetadata are client confirmations;
-  nothing on the site verifies a Discord ticket.
+  `rulesAcknowledged`/`ticketOpened` in applicationMetadata are client confirmations rendered and
+  saved directly in `ApplicationCard`'s submission panel; nothing on the site verifies a Discord
+  ticket. Captains can add themselves via `profileId` without Discord search, invite multiple
+  players continuously from the slot checklist, and copy the `/team-invitations` link directly.
 - `ApplicationForm.tsx` shares create/replace and preserves the strict seven-key document and
-  applicationMetadata on whole-document PUT. Withdraw deletes an application; there is no withdrawn
-  UI state, and the mapper filters legacy withdrawn rows.
-- `applyUi.tsx` owns labels/statuses, details, headers and `RankChip`. Keep Unverified,
+  applicationMetadata (including confirmations) on whole-document PUT. Withdraw deletes an
+  application; there is no withdrawn UI state, and the mapper filters legacy withdrawn rows.
+- `applyUi.tsx` owns labels/statuses, details, headers and `RankChip` (using `TooltipHint`, never
+  native `title`, and `"Unnamed player"` rather than raw profile IDs). Keep Unverified,
   Rank pending, Unranked and rank distinct; chips are cached, not live Riot lookups.
   Substitute ordinals are internal, position is single-choice, and re-inviting by profileId updates
-  roles. Hide revoked members from applicants, retain declined members; reviewers see both.
-  `useApplicationConfName` uses application payload names because public league lists omit drafts.
+  roles. Hide revoked members from applicants, retain declined members (with Re-invite, not Remove,
+  since upstream revoke rejects declined rows); reviewers see both.
+- `league/applications/ApplicationsSection.tsx` separates `Review queue` and `Application notes`
+  with `PillTabs` (for conference admins), filters by status/search, exports CSV, collapses drafts
+  and published cards by default, flags duplicate tags and playing profiles proactively against the
+  queue and `queries.teamsForConf`, renders `OpggLink` and cached Riot IDs when hydrated, confirms
+  `Request changes`, and supports `reopenApplication` (`POST /:conf/applications/:id/reopen`) on
+  approved cards. `admin/LeaguesSection.tsx` surfaces a pre-flight notice before opening intake if
+  `rulebookUrl` or `applicationBody` is unset.
 - `admin/applications/ImportApplicationsSection.tsx` uses site-admin import routes to create a
   submitter-owned draft. Pending invitations appear immediately in inboxes without sending DMs.
   Sending invitations is a separate explicit confirmation; do not invent a staged status or second

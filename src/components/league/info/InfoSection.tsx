@@ -118,7 +118,10 @@ function InfoEditor({ conf, info, onSaved }: { conf: string; info: LeagueInfo | 
   const save = useMutation({
     mutationFn: () => saveLeagueInfo(conf, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: queryRoots.info });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryRoots.info }),
+        qc.invalidateQueries({ queryKey: queryRoots.applications }),
+      ]);
       onSaved();
     },
   });

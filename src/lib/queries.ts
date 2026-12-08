@@ -30,9 +30,11 @@ import {
   gameDraft,
   globalDefinitions,
   leagueAccolades,
+  myAllApplications,
   myApplications,
   myInvitations,
   openApplicationSeasons,
+  publicOpenApplicationSeasons,
   home,
   homeLive,
   leagueInfo,
@@ -983,36 +985,48 @@ export const queries = {
     }),
 
   /**
-   * The caller's own applications in one conference.
-   *
-   * `LEAGUE_STALE` rather than the `0` of the editors beside it, because the account menu reads this
-   * too: `useHasLiveApplication` runs it for every open season on every page to decide whether to
-   * offer "My applications", and a zero would refetch it on every focus site-wide. Every write on
-   * the applicant page and the inbox invalidates `queryRoots.applications`, so what the applicant
-   * just did shows at once, and a staff decision made elsewhere is a minute away at most.
+   * The caller's own applications in one conference, keyed by viewer so account switches never
+   * reuse another profile's cache.
    */
-  myApplications: (conf: string) =>
+  myApplications: (conf: string, viewerId: number | null = null) =>
     query({
-      queryKey: ["applications", "mine", conf] as const,
+      queryKey: ["applications", "mine", viewerId, conf] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => myApplications(conf, { signal }),
       enabled: conf !== "",
       staleTime: LEAGUE_STALE,
     }),
 
   /**
-   * Hidden conferences accepting applications. Not the season selector — see `teamApplications.ts`.
-   *
-   * `LEAGUE_STALE` rather than the `0` its neighbours use, because this one is read from the **nav**:
-   * `AuthControl` shows the Apply Now button off it on every page, for every signed-in visitor. The
-   * value moves a handful of times per season and the two writes that move it — the site admin's
-   * intake toggle and listing command, both in `admin/LeaguesSection.tsx` — invalidate
-   * `queryRoots.applications`, so correctness comes from invalidation rather than from a short clock. Requires a session; the route is `401` for anonymous callers,
-   * which is why every caller gates on `isAuthenticated`.
+   * Cross-conference overview of all applications submitted by the viewer, including seasons whose
+   * intake has closed. Resolves to `null` on older API deployments (404) so callers fall back to
+   * per-conference reads.
+   */
+  myAllApplications: (viewerId: number | null) =>
+    query({
+      queryKey: ["applications", "mine", viewerId, "all"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => myAllApplications({ signal }),
+      enabled: viewerId !== null,
+      staleTime: LEAGUE_STALE,
+    }),
+
+  /**
+   * Hidden conferences accepting applications (credentialed).
    */
   openApplicationSeasons: () =>
     query({
       queryKey: ["applications", "open"] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => openApplicationSeasons({ signal }),
+      staleTime: LEAGUE_STALE,
+    }),
+
+  /**
+   * Anonymous preview of open application seasons for signed-out visitors on `/register`.
+   * Resolves to `null` when an older API still requires auth (401).
+   */
+  publicOpenApplicationSeasons: () =>
+    query({
+      queryKey: ["applications", "open", "public"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => publicOpenApplicationSeasons({ signal }),
       staleTime: LEAGUE_STALE,
     }),
 

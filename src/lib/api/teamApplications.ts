@@ -31,7 +31,8 @@
  */
 
 import { credentialedRequest } from "./credentialed";
-import { ApiError, type RequestOpts } from "./http";
+import { ApiError, getList, type RequestOpts } from "./http";
+import { mapOpggLinks, type OpggLinks } from "./opgg";
 
 // ----------------------------------------------------------------- vocabularies
 
@@ -165,14 +166,20 @@ export interface MemberRank {
 export interface MemberRiot {
   /** Zero blocks submission for anyone in the playing lineup. Unverified claims do not count. */
   verifiedAccounts: number;
+  /** Count of unverified claims on this profile (additive; 0 when omitted by older API builds). */
+  unverifiedAccounts: number;
+  /** Cached verified Riot IDs (primary first; empty when omitted by older API builds). */
+  accounts: string[];
   rank: MemberRank | null;
   cached: boolean;
   fetchedAt: string | null;
 }
 
-/** What a deployment predating the field reads as — absent, not `undefined` in a component. */
+/** What a deployment predating the field reads as: absent, not `undefined` in a component. */
 export const NO_MEMBER_RIOT: MemberRiot = {
   verifiedAccounts: 0,
+  unverifiedAccounts: 0,
+  accounts: [],
   rank: null,
   cached: false,
   fetchedAt: null,
@@ -244,6 +251,8 @@ export interface TeamApplication {
   members?: ApplicationMember[];
   submittedBy?: ProfileRef;
   reviewedBy?: ProfileRef | null;
+  /** Starter OP.GG multisearch links when hydrated by the API. */
+  links?: OpggLinks;
 }
 
 /** One row of the signed-in profile's invitation inbox. */
@@ -262,6 +271,8 @@ export interface TeamInvitation {
   confName: string | null;
   confShortname: string | null;
   confCodename: string | null;
+  /** Rulebook URL for the invitation's conference when served by the API. */
+  rulebookUrl: string | null;
   /**
    * Enough of the application to say whose team is asking — **not** the whole thing. An invitee is
    * not entitled to the rest of the proposed roster, so upstream projects only these fields.
@@ -289,25 +300,19 @@ export interface ApplicationSeason {
   name: string;
   shortname: string | null;
   codename: string | null;
-  /**
-   * The league's rulebook, copied here off its Info document.
-   *
-   * It is served on this list rather than read from `GET /:conf/info` because that read is
-   * **published-only**, and intake opens for a season whose Info page is routinely still a draft —
-   * so a league that had saved its rulebook told every applicant there was none. Upstream ignores
-   * publication entirely for this field.
-   *
-   * `null` means the league named no rulebook, which is now the only reason it can be missing.
-   * Nothing on the server requires one; League Admin → Info Page enforces it client-side.
-   */
   rulebookUrl: string | null;
-  /**
-   * The league's "read this before you apply" Markdown, copied here off the same Info document and
-   * for the same reason: the public Info read is published-only and intake opens before publication.
-   * Rendered on the registration page with the shared `Markdown` component, exactly as the Info page
-   * renders its body. `null` means the league wrote none, and the page shows nothing for it.
-   */
   applicationBody: string | null;
+}
+
+/** One season group from `GET /tournaments/applications/mine`, including closed-intake seasons. */
+export interface MyApplicationSeason extends ApplicationSeason {
+  applicationsOpen: boolean;
+  listed: boolean;
+  applications: TeamApplication[];
+}
+
+export interface MyApplicationsOverview {
+  seasons: MyApplicationSeason[];
 }
 
 /**
@@ -533,8 +538,11 @@ function mapRank(raw: unknown): MemberRank | null {
 function mapRiot(raw: unknown): MemberRiot {
   if (raw === undefined || raw === null) return NO_MEMBER_RIOT;
   const r = asRaw(raw);
+  const accounts = list(r.accounts).filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "");
   return {
     verifiedAccounts: int(r.verifiedAccounts),
+    unverifiedAccounts: int(r.unverifiedAccounts),
+    accounts,
     rank: mapRank(r.rank),
     cached: r.cached === true,
     fetchedAt: strOrNull(r.fetchedAt),
@@ -612,6 +620,7 @@ export function mapApplication(raw: unknown): TeamApplication {
     ...(members ? { members } : {}),
     ...(submittedBy ? { submittedBy } : {}),
     ...("reviewedBy" in a ? { reviewedBy: mapProfileRef(a.reviewedBy) } : {}),
+    ...("links" in a && a.links !== null && a.links !== undefined ? { links: mapOpggLinks(a.links) } : {}),
   };
 }
 
@@ -634,6 +643,7 @@ function mapInvitation(raw: unknown): TeamInvitation {
     confName: strOrNull(i.confName),
     confShortname: strOrNull(i.confShortname),
     confCodename: strOrNull(i.confCodename),
+    rulebookUrl: strOrNull(i.rulebookUrl),
     ...(applicationId !== null
       ? {
           application: {
@@ -662,6 +672,16 @@ function mapApplicationSeason(raw: unknown): ApplicationSeason {
     codename: strOrNull(t.codename),
     rulebookUrl: strOrNull(t.rulebookUrl),
     applicationBody: strOrNull(t.applicationBody),
+  };
+}
+
+function mapMyApplicationSeason(raw: unknown): MyApplicationSeason {
+  const t = asRaw(raw);
+  return {
+    ...mapApplicationSeason(t),
+    applicationsOpen: t.applicationsOpen === true,
+    listed: t.listed === true,
+    applications: list(t.applications).filter(isServed).map(mapApplication),
   };
 }
 
@@ -763,6 +783,40 @@ export function openApplicationSeasons(opts?: RequestOpts): Promise<ApplicationS
   return credentialedRequest("/tournaments/applications/open", {}, opts).then(raw =>
     list(raw).map(mapApplicationSeason),
   );
+}
+
+/**
+ * Anonymous preview of hidden conferences accepting applications.
+ * Returns `null` when an older API deployment still requires authentication (401).
+ */
+export async function publicOpenApplicationSeasons(
+  opts?: RequestOpts,
+): Promise<ApplicationSeason[] | null> {
+  try {
+    const raw = await getList<unknown>("/tournaments/applications/open", { ...opts, anonymous: true });
+    return raw.map(mapApplicationSeason);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return null;
+    throw e;
+  }
+}
+
+/**
+ * Cross-conference read of every application the caller submitted, including closed-intake seasons.
+ * Returns `null` when an older API deployment does not mount `/tournaments/applications/mine` (404).
+ */
+export async function myAllApplications(opts?: RequestOpts): Promise<MyApplicationsOverview | null> {
+  try {
+    const raw = await credentialedRequest("/tournaments/applications/mine", {}, opts);
+    const body = asRaw(raw);
+    if (!Array.isArray(body.seasons)) return null;
+    return {
+      seasons: body.seasons.map(mapMyApplicationSeason),
+    };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }
 
 /** The caller's own applications in one conference — filtered by profile in the server's query. */
@@ -962,6 +1016,22 @@ export function reviewApplication(
   ).then(mapApplication);
 }
 
+/**
+ * Returns an unpublished `approved` application back to `submitted` (awaiting review).
+ * Lets staff recover from an accidental approval before publication.
+ */
+export function reopenApplication(
+  conf: string,
+  id: number,
+  opts?: RequestOpts,
+): Promise<TeamApplication> {
+  return credentialedRequest(
+    `${forConf(conf)}/${id}/reopen`,
+    { method: "POST", body: {} },
+    opts,
+  ).then(mapApplication);
+}
+
 function mapPublication(raw: unknown): PublicationResult {
   return { status: "published", teams: list(asRaw(raw).teams).map(mapPublishedTeam) };
 }
@@ -1023,6 +1093,8 @@ export function refreshApplicationAccounts(
 /** Namespaced for call sites that want the surface in one object, like `api` and `adminApi`. */
 export const teamApplicationsApi = {
   openApplicationSeasons,
+  publicOpenApplicationSeasons,
+  myAllApplications,
   myApplications,
   myInvitations,
   createApplication,
@@ -1036,6 +1108,7 @@ export const teamApplicationsApi = {
   applicationIntake,
   applicationQueue,
   reviewApplication,
+  reopenApplication,
   publishTeams,
   publishApplication,
   refreshApplicationAccounts,

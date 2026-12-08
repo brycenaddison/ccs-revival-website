@@ -7,25 +7,26 @@ interface Props {
   roles?: string[];
   /**
    * An additional check the caller computes, for access that depends on *which* thing is being
-   * opened rather than on a role — league admin, where the answer differs per conf.
+   * opened rather than on a role: league admin, where the answer differs per conf.
    *
    * `null` means "still resolving" and holds the checking state. A gate that read undetermined as
-   * `false` would flash NOT AUTHORIZED at someone who does have access, because the data the
+   * `false` would flash Not authorized at someone who does have access, because the data the
    * answer depends on arrives a moment after the session does.
    */
   allow?: boolean | null;
+  /** Optional page-specific sign-in prompt heading. */
+  signInTitle?: string;
+  /** Optional page-specific explanation of why Discord login is needed. */
+  signInBody?: string;
 }
 
 /**
  * Gates content behind a session.
  *
- * Prompts in place rather than redirecting to the login route. The API's OAuth callback
- * redirects to a fixed origin (the site root), so bouncing an unauthenticated visitor away
- * from a deep link would silently lose their destination — signing in would drop them on the
- * home page with no way back. Prompting where they stand means the page they wanted is still
- * the page they are on when the session lands.
+ * Prompts in place rather than redirecting to the login route so deep links stay visible and
+ * `login()` captures the exact URL the visitor wants to return to.
  */
-export function RequireAuth({ children, roles, allow }: Props) {
+export function RequireAuth({ children, roles, allow, signInTitle, signInBody }: Props) {
   const { isAuthenticated, loading, error, hasRole, login } = useAuth();
 
   if (loading || allow === null) {
@@ -35,8 +36,12 @@ export function RequireAuth({ children, roles, allow }: Props) {
   if (!isAuthenticated) {
     return (
       <NoticePanel
-        title="Sign in required"
-        body={error ? `Couldn't reach the login service: ${error}` : "Log in with Discord to view this page."}
+        title={signInTitle ?? "Sign in required"}
+        body={
+          error
+            ? `Couldn't reach the login service: ${error}`
+            : (signInBody ?? "Log in with Discord to view this page.")
+        }
       >
         <button
           onClick={login}

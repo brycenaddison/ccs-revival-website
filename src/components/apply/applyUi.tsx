@@ -11,6 +11,7 @@ import { type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { LABEL_CLASS } from "../stats/FilterBar";
 import { TeamStyleHeader } from "../TeamBadge";
+import { TooltipHint } from "../TooltipHint";
 import { teamGradientForInts } from "../../lib/teamStyle";
 import { fmtKickoff } from "../../lib/utils";
 import {
@@ -140,8 +141,12 @@ export function InvitationStatusPill({
  */
 export function RankChip({ riot }: { riot: MemberRiot }) {
   if (riot.verifiedAccounts === 0) {
+    const hint =
+      riot.unverifiedAccounts > 0
+        ? "Has unverified claim(s), but no verified Riot account yet."
+        : "No verified Riot account linked yet.";
     return (
-      <Chip tone="border-ccs-red/50 text-ccs-red" title="No Riot account linked yet">
+      <Chip tone="border-ccs-red/50 text-ccs-red" hint={hint}>
         Unverified
       </Chip>
     );
@@ -150,7 +155,7 @@ export function RankChip({ riot }: { riot: MemberRiot }) {
     return (
       <Chip
         tone="border-ccs-gold/50 text-ccs-gold"
-        title={riot.fetchedAt ? `Checked ${fmtKickoff(riot.fetchedAt)}` : undefined}
+        hint={riot.fetchedAt ? `Checked ${fmtKickoff(riot.fetchedAt)}` : undefined}
       >
         {riot.rank.label}
       </Chip>
@@ -159,7 +164,7 @@ export function RankChip({ riot }: { riot: MemberRiot }) {
   return (
     <Chip
       tone="border-border text-text-dim"
-      title={riot.cached ? "No ranked games this split" : "Not checked yet — use Refresh ranks"}
+      hint={riot.cached ? "No ranked games this split." : "Not checked yet. Use Refresh ranks."}
     >
       {riot.cached ? "Unranked" : "Rank pending"}
     </Chip>
@@ -173,21 +178,21 @@ export function isPlaying(roles: readonly MemberRoleAssignment[]): boolean {
 
 function Chip({
   tone,
-  title,
+  hint,
   children,
 }: {
   tone: string;
-  title?: string;
+  hint?: string;
   children: ReactNode;
 }) {
-  return (
+  const pill = (
     <span
-      title={title}
       className={`inline-block shrink-0 rounded-full border px-2.5 py-0.5 font-heading text-[10px] ${tone}`}
     >
       {children}
     </span>
   );
+  return hint ? <TooltipHint content={hint}>{pill}</TooltipHint> : pill;
 }
 
 /** How many default avatars Discord cycles through since the discriminator was retired. */
@@ -365,7 +370,7 @@ export function ApplicationDetailsBlock({ details }: { details: ApplicationDetai
   );
 }
 
-/** How a member should be named, in descending order of how much it tells you. */
-export function memberLabel(member: Pick<ApplicationMember, "name" | "handle" | "profileId">): string {
-  return member.name ?? member.handle ?? `Profile ${member.profileId}`;
+/** How a member should be named, in descending order of how much it tells you. Never exposes IDs. */
+export function memberLabel(member: Pick<ApplicationMember, "name" | "handle">): string {
+  return member.name ?? (member.handle ? `@${member.handle}` : "Unnamed player");
 }

@@ -50,11 +50,11 @@ const SECTIONS: readonly LeagueAdminSection[] = [
   },
   {
     slug: "applications",
-    scope: "admin",
+    scope: "roster",
     label: "Team Applications",
     icon: Inbox,
-    // The page also edits the Info document, which requires `admin`. Keep the whole section out of
-    // narrower staff menus, including `roster`, until the API and page share one permission policy.
+    // Queue review and publishing need `roster`; `ApplicationsSection` gates the Info-backed
+    // application notes editor and rulebook warning behind conference `admin`.
     description: "Teams applying for this season: review them, then publish the approved field.",
     Component: ApplicationsSection,
   },

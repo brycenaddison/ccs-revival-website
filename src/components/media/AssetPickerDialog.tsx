@@ -32,6 +32,7 @@ import { useAuth } from "@/lib/authContext";
 import { queries, queryRoots } from "@/lib/queries";
 import { useCursorPage } from "@/hooks/useCursorPage";
 import { useDebounced } from "@/hooks/useDebounced";
+import { useWindowSize } from "@/hooks/useWindowSize";
 import {
   CHECKERBOARD_STYLE,
   formatBytes,
@@ -60,6 +61,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 
@@ -101,6 +103,7 @@ export default function AssetPickerDialog({
   initialAlt = "",
 }: AssetPickerDialogProps) {
   const qc = useQueryClient();
+  const isDesktop = useWindowSize() >= 768;
   const { hasRole, leagues } = useAuth();
   const canUseLibrary = hasMediaStaffRole(hasRole);
   const canUseTeamLogos = canUseLibrary || leagues.length > 0;
@@ -281,11 +284,340 @@ export default function AssetPickerDialog({
     onOpenChange(false);
   };
 
+  const uploadContent = (
+    <div className={cn("mx-auto max-w-2xl space-y-4", isDesktop && "pr-3")}>
+      {/* Native picker stays directly inside the click gesture for iOS Safari compatibility. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={saveToLibrary && canUseLibrary ? MEDIA_IMAGE_ACCEPT : UPLOAD_ACCEPT}
+        className="sr-only"
+        tabIndex={-1}
+        onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          void handleFileUpload(file, false);
+        }}
+      />
+
+      <div
+        onDragOver={e => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={e => {
+          e.preventDefault();
+          setDragging(false);
+          void handleFileUpload(e.dataTransfer.files?.[0], false);
+        }}
+        className={cn(
+          "flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors",
+          dragging ? "border-brand bg-brand-light" : "border-border2 bg-bg3",
+        )}
+      >
+        <Upload size={20} aria-hidden="true" className="text-text-secondary" />
+        <p className="font-heading text-sm text-text-bright">
+          Drop an image here or choose from your device
+        </p>
+        <p className="text-xs text-text-dim">
+          {saveToLibrary && canUseLibrary && libraryConfigured
+            ? "Saves to Media Library (PNG, JPEG, WebP, GIF, or AVIF, up to 25 MiB)."
+            : `One-off upload (not added to Media Library). PNG, JPEG, WebP or GIF, up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.`}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={uploading}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          {uploading ? (
+            <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+          ) : (
+            <Upload size={14} aria-hidden="true" />
+          )}
+          {uploading ? "Uploading..." : "Choose image"}
+        </Button>
+        {uploading && saveToLibrary && <Progress value={uploadProgress} className="mt-2 max-w-xs" />}
+      </div>
+
+      {canUseLibrary && (
+        <div className="space-y-3 rounded-lg border border-border bg-bg3 p-3.5">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-text">
+            <Checkbox
+              checked={saveToLibrary}
+              disabled={uploading || !libraryConfigured}
+              onCheckedChange={v => setSaveToLibrary(v === true)}
+            />
+            <span className="font-heading text-text-bright">Also save to Media Library</span>
+          </label>
+          {!libraryConfigured && (
+            <p className="text-xs text-text-dim">
+              Media library storage is not configured on the server; uploads use the
+              standard image endpoint.
+            </p>
+          )}
+
+          {saveToLibrary && libraryConfigured && (
+            <div className="grid grid-cols-1 gap-2.5 border-t border-border pt-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block font-heading text-[10px] text-text-secondary">
+                  Title (defaults to filename)
+                </span>
+                <Input
+                  value={uploadTitle}
+                  onChange={e => setUploadTitle(e.target.value)}
+                  maxLength={MEDIA_TITLE_MAX}
+                  placeholder="Weekly Recap Header"
+                  disabled={uploading}
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-heading text-[10px] text-text-secondary">
+                  Category
+                </span>
+                <NativeSelect
+                  value={uploadCategoryId}
+                  onChange={e => setUploadCategoryId(e.target.value)}
+                  disabled={uploading}
+                >
+                  <NativeSelectOption value="">Uncategorized</NativeSelectOption>
+                  {categories.map(c => (
+                    <NativeSelectOption key={c.id} value={String(c.id)}>
+                      {c.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-heading text-[10px] text-text-secondary">
+                  Tags
+                </span>
+                <Input
+                  value={uploadTagsText}
+                  onChange={e => setUploadTagsText(e.target.value)}
+                  placeholder="header, footer, banner"
+                  disabled={uploading}
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-heading text-[10px] text-text-secondary">
+                  Season (optional)
+                </span>
+                <NativeSelect
+                  value={uploadConf}
+                  onChange={e => setUploadConf(e.target.value)}
+                  disabled={uploading}
+                >
+                  <NativeSelectOption value="">None</NativeSelectOption>
+                  {(seasonsQuery.data?.seasons ?? []).map(s => (
+                    <NativeSelectOption key={s.conf} value={s.conf}>
+                      {s.name} ({s.conf}){!s.listed ? " (Hidden)" : ""}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
+                <span className="text-[10px] text-text-dim">Quick tags:</span>
+                {QUICK_EDITORIAL_TAGS.map(chip => {
+                  const active = parseTagInput(uploadTagsText).includes(chip);
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => {
+                        const current = parseTagInput(uploadTagsText);
+                        const next = active
+                          ? current.filter(t => t !== chip)
+                          : [...current, chip];
+                        setUploadTagsText(next.join(", "));
+                      }}
+                      className={cn(
+                        "cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                        active
+                          ? "border-brand/60 bg-brand-light text-text-bright"
+                          : "border-border text-text-secondary hover:bg-bg-input hover:text-text-bright",
+                      )}
+                    >
+                      #{chip}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {duplicateExisting && duplicateFile && (
+        <div className="space-y-2 rounded-lg border border-ccs-gold/40 bg-bg3 p-3 text-xs">
+          <div className="flex items-center gap-1.5 font-heading text-ccs-gold">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{uploadError ?? "An identical image is already in the Media Library."}</span>
+          </div>
+          <div className="flex items-center gap-3 rounded border border-border bg-bg2 p-2">
+            <div
+              style={CHECKERBOARD_STYLE}
+              className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded"
+            >
+              <img
+                src={duplicateExisting.url}
+                alt={duplicateExisting.title}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-heading text-text-bright">
+                {duplicateExisting.title}
+              </div>
+              <div className="truncate font-mono text-[11px] text-text-dim">
+                {duplicateExisting.url}
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={uploading}
+              onClick={() => {
+                applyPick(duplicateExisting.url, duplicateExisting.title, null);
+                setDuplicateFile(null);
+                setDuplicateExisting(null);
+                setUploadError(null);
+              }}
+            >
+              Use existing
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploading}
+              onClick={() => void handleFileUpload(duplicateFile, true)}
+            >
+              Upload anyway
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {uploadError && !duplicateExisting && <ErrorLine message={uploadError} />}
+
+      <div className="space-y-1.5 border-t border-border pt-4">
+        <label className="block font-heading text-[10px] text-text-secondary">
+          Or paste an image URL
+        </label>
+        <div className="flex gap-2">
+          <Input
+            value={pasteUrl}
+            onChange={e => setPasteUrl(e.target.value)}
+            inputMode="url"
+            placeholder="https://..."
+            disabled={uploading}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pasteUrl.trim() === "" || uploading}
+            onClick={() => applyPick(pasteUrl.trim(), altText || "Image", null)}
+          >
+            Use URL
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const libraryResults = (
+    <div className={cn(isDesktop && "p-3.5")}>
+      {libraryQuery.isError ? (
+        <ErrorLine message={errorMessage(libraryQuery.error)} />
+      ) : libraryQuery.isPending ? (
+        <div className="flex items-center justify-center gap-2 py-10 text-sm text-text-secondary">
+          <Spinner />
+          <span>Loading Media Library...</span>
+        </div>
+      ) : (libraryQuery.data?.items.length ?? 0) === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ImageOff />
+            </EmptyMedia>
+            <EmptyTitle>No matching images</EmptyTitle>
+            <EmptyDescription>
+              Audio and video files are excluded here. Try another category or search term.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(165px,1fr))] gap-2">
+            {(libraryQuery.data?.items ?? []).map(asset => {
+              const picked = selectedUrl === asset.url;
+              return (
+                <button
+                  key={asset.id}
+                  type="button"
+                  onClick={() => applyPick(asset.url, asset.title, null)}
+                  className={cn(
+                    "flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-bg2 text-left transition-colors hover:border-brand/60",
+                    picked ? "border-brand ring-1 ring-brand" : "border-border",
+                  )}
+                >
+                  <div
+                    style={CHECKERBOARD_STYLE}
+                    className="flex h-24 w-full items-center justify-center overflow-hidden border-b border-border p-1"
+                  >
+                    <img
+                      src={asset.url}
+                      alt={asset.title}
+                      loading="lazy"
+                      decoding="async"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="p-2">
+                    <div className="truncate font-heading text-xs text-text-bright">
+                      {asset.title}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[10px] text-text-dim">
+                      <span>
+                        {asset.width && asset.height
+                          ? `${asset.width}x${asset.height}`
+                          : formatBytes(asset.byteSize)}
+                      </span>
+                      {asset.conf && <Badge variant="muted">{asset.conf}</Badge>}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <CursorPager
+            pages={libPages}
+            nextCursor={libraryQuery.data?.nextCursor ?? null}
+          />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={next => { if (!uploading) onOpenChange(next); }}>
       <DialogContent
         showCloseButton={!uploading}
-        className="top-1/2 left-1/2 flex max-h-[90dvh] w-[calc(100vw-24px)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border p-0"
+        className={cn(
+          "top-1/2 left-1/2 flex w-[calc(100vw-24px)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border p-0",
+          isDesktop ? "h-[min(88dvh,800px)]" : "max-h-[90dvh]",
+        )}
       >
         <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-12">
           <DialogTitle className="font-display text-lg text-text-bright">
@@ -301,262 +633,24 @@ export default function AssetPickerDialog({
           <UnderlineTabs tabs={availableTabs} selected={tab} onSelect={setTab} />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-          {tab === "upload" && (
-            <div className="mx-auto max-w-2xl space-y-4">
-              {/* Native picker stays directly inside the click gesture for iOS Safari compatibility. */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={saveToLibrary && canUseLibrary ? MEDIA_IMAGE_ACCEPT : UPLOAD_ACCEPT}
-                className="sr-only"
-                tabIndex={-1}
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  void handleFileUpload(file, false);
-                }}
-              />
-
-              <div
-                onDragOver={e => {
-                  e.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={e => {
-                  e.preventDefault();
-                  setDragging(false);
-                  void handleFileUpload(e.dataTransfer.files?.[0], false);
-                }}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors",
-                  dragging ? "border-brand bg-brand-light" : "border-border2 bg-bg3",
-                )}
-              >
-                <Upload size={20} aria-hidden="true" className="text-text-secondary" />
-                <p className="font-heading text-sm text-text-bright">
-                  Drop an image here or choose from your device
-                </p>
-                <p className="text-xs text-text-dim">
-                  {saveToLibrary && canUseLibrary && libraryConfigured
-                    ? "Saves to Media Library (PNG, JPEG, WebP, GIF, or AVIF, up to 25 MiB)."
-                    : `One-off upload (not added to Media Library). PNG, JPEG, WebP or GIF, up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.`}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  {uploading ? (
-                    <Loader2 size={14} aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <Upload size={14} aria-hidden="true" />
-                  )}
-                  {uploading ? "Uploading..." : "Choose image"}
-                </Button>
-                {uploading && saveToLibrary && <Progress value={uploadProgress} className="mt-2 max-w-xs" />}
-              </div>
-
-              {canUseLibrary && (
-                <div className="space-y-3 rounded-lg border border-border bg-bg3 p-3.5">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm text-text">
-                    <Checkbox
-                      checked={saveToLibrary}
-                      disabled={uploading || !libraryConfigured}
-                      onCheckedChange={v => setSaveToLibrary(v === true)}
-                    />
-                    <span className="font-heading text-text-bright">Also save to Media Library</span>
-                  </label>
-                  {!libraryConfigured && (
-                    <p className="text-xs text-text-dim">
-                      Media library storage is not configured on the server; uploads use the
-                      standard image endpoint.
-                    </p>
-                  )}
-
-                  {saveToLibrary && libraryConfigured && (
-                    <div className="grid grid-cols-1 gap-2.5 border-t border-border pt-3 sm:grid-cols-2">
-                      <label className="block">
-                        <span className="mb-1 block font-heading text-[10px] text-text-secondary">
-                          Title (defaults to filename)
-                        </span>
-                        <Input
-                          value={uploadTitle}
-                          onChange={e => setUploadTitle(e.target.value)}
-                          maxLength={MEDIA_TITLE_MAX}
-                          placeholder="Weekly Recap Header"
-                          disabled={uploading}
-                        />
-                      </label>
-
-                      <label className="block">
-                        <span className="mb-1 block font-heading text-[10px] text-text-secondary">
-                          Category
-                        </span>
-                        <NativeSelect
-                          value={uploadCategoryId}
-                          onChange={e => setUploadCategoryId(e.target.value)}
-                          disabled={uploading}
-                        >
-                          <NativeSelectOption value="">Uncategorized</NativeSelectOption>
-                          {categories.map(c => (
-                            <NativeSelectOption key={c.id} value={String(c.id)}>
-                              {c.name}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </label>
-
-                      <label className="block">
-                        <span className="mb-1 block font-heading text-[10px] text-text-secondary">
-                          Tags
-                        </span>
-                        <Input
-                          value={uploadTagsText}
-                          onChange={e => setUploadTagsText(e.target.value)}
-                          placeholder="header, footer, banner"
-                          disabled={uploading}
-                        />
-                      </label>
-
-                      <label className="block">
-                        <span className="mb-1 block font-heading text-[10px] text-text-secondary">
-                          Season (optional)
-                        </span>
-                        <NativeSelect
-                          value={uploadConf}
-                          onChange={e => setUploadConf(e.target.value)}
-                          disabled={uploading}
-                        >
-                          <NativeSelectOption value="">None</NativeSelectOption>
-                          {(seasonsQuery.data?.seasons ?? []).map(s => (
-                            <NativeSelectOption key={s.conf} value={s.conf}>
-                              {s.name} ({s.conf}){!s.listed ? " (Hidden)" : ""}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </label>
-
-                      <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
-                        <span className="text-[10px] text-text-dim">Quick tags:</span>
-                        {QUICK_EDITORIAL_TAGS.map(chip => {
-                          const active = parseTagInput(uploadTagsText).includes(chip);
-                          return (
-                            <button
-                              key={chip}
-                              type="button"
-                              disabled={uploading}
-                              onClick={() => {
-                                const current = parseTagInput(uploadTagsText);
-                                const next = active
-                                  ? current.filter(t => t !== chip)
-                                  : [...current, chip];
-                                setUploadTagsText(next.join(", "));
-                              }}
-                              className={cn(
-                                "cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                                active
-                                  ? "border-brand/60 bg-brand-light text-text-bright"
-                                  : "border-border text-text-secondary hover:bg-bg-input hover:text-text-bright",
-                              )}
-                            >
-                              #{chip}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {duplicateExisting && duplicateFile && (
-                <div className="space-y-2 rounded-lg border border-ccs-gold/40 bg-bg3 p-3 text-xs">
-                  <div className="flex items-center gap-1.5 font-heading text-ccs-gold">
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    <span>{uploadError ?? "An identical image is already in the Media Library."}</span>
-                  </div>
-                  <div className="flex items-center gap-3 rounded border border-border bg-bg2 p-2">
-                    <div
-                      style={CHECKERBOARD_STYLE}
-                      className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded"
-                    >
-                      <img
-                        src={duplicateExisting.url}
-                        alt={duplicateExisting.title}
-                        className="max-h-full max-w-full object-contain"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-heading text-text-bright">
-                        {duplicateExisting.title}
-                      </div>
-                      <div className="truncate font-mono text-[11px] text-text-dim">
-                        {duplicateExisting.url}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={uploading}
-                      onClick={() => {
-                        applyPick(duplicateExisting.url, duplicateExisting.title, null);
-                        setDuplicateFile(null);
-                        setDuplicateExisting(null);
-                        setUploadError(null);
-                      }}
-                    >
-                      Use existing
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={uploading}
-                      onClick={() => void handleFileUpload(duplicateFile, true)}
-                    >
-                      Upload anyway
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {uploadError && !duplicateExisting && <ErrorLine message={uploadError} />}
-
-              <div className="space-y-1.5 border-t border-border pt-4">
-                <label className="block font-heading text-[10px] text-text-secondary">
-                  Or paste an image URL
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    value={pasteUrl}
-                    onChange={e => setPasteUrl(e.target.value)}
-                    inputMode="url"
-                    placeholder="https://..."
-                    disabled={uploading}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pasteUrl.trim() === "" || uploading}
-                    onClick={() => applyPick(pasteUrl.trim(), altText || "Image", null)}
-                  >
-                    Use URL
-                  </Button>
-                </div>
-              </div>
-            </div>
+        <div
+          className={cn(
+            "min-h-0 flex-1 px-5 pb-4",
+            isDesktop ? "flex flex-col overflow-hidden" : "overflow-y-auto",
           )}
+        >
+          {tab === "upload" &&
+            (isDesktop ? (
+              <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+                {uploadContent}
+              </ScrollArea>
+            ) : (
+              uploadContent
+            ))}
 
           {tab === "library" && canUseLibrary && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-border bg-bg3 p-3">
+            <div className={cn("flex flex-col gap-3", isDesktop && "min-h-0 flex-1")}>
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5 rounded-lg border border-border bg-bg3 p-3">
                 <div className="relative min-w-[200px] flex-1">
                   <Search
                     size={14}
@@ -577,74 +671,12 @@ export default function AssetPickerDialog({
                 />
               </div>
 
-              {libraryQuery.isError ? (
-                <ErrorLine message={errorMessage(libraryQuery.error)} />
-              ) : libraryQuery.isPending ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-sm text-text-secondary">
-                  <Spinner />
-                  <span>Loading Media Library...</span>
-                </div>
-              ) : (libraryQuery.data?.items.length ?? 0) === 0 ? (
-                <Empty className="border">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <ImageOff />
-                    </EmptyMedia>
-                    <EmptyTitle>No matching images</EmptyTitle>
-                    <EmptyDescription>
-                      Audio and video files are excluded here. Try another category or search term.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+              {isDesktop ? (
+                <ScrollArea className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-bg2/35 [&_[data-slot=scroll-area-viewport]>div]:block!">
+                  {libraryResults}
+                </ScrollArea>
               ) : (
-                <>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(165px,1fr))] gap-2">
-                    {(libraryQuery.data?.items ?? []).map(asset => {
-                      const picked = selectedUrl === asset.url;
-                      return (
-                        <button
-                          key={asset.id}
-                          type="button"
-                          onClick={() => applyPick(asset.url, asset.title, null)}
-                          className={cn(
-                            "flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-bg2 text-left transition-colors hover:border-brand/60",
-                            picked ? "border-brand ring-1 ring-brand" : "border-border",
-                          )}
-                        >
-                          <div
-                            style={CHECKERBOARD_STYLE}
-                            className="flex h-24 w-full items-center justify-center overflow-hidden border-b border-border p-1"
-                          >
-                            <img
-                              src={asset.url}
-                              alt={asset.title}
-                              loading="lazy"
-                              decoding="async"
-                              className="max-h-full max-w-full object-contain"
-                            />
-                          </div>
-                          <div className="p-2">
-                            <div className="truncate font-heading text-xs text-text-bright">
-                              {asset.title}
-                            </div>
-                            <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[10px] text-text-dim">
-                              <span>
-                                {asset.width && asset.height
-                                  ? `${asset.width}x${asset.height}`
-                                  : formatBytes(asset.byteSize)}
-                              </span>
-                              {asset.conf && <Badge variant="muted">{asset.conf}</Badge>}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <CursorPager
-                    pages={libPages}
-                    nextCursor={libraryQuery.data?.nextCursor ?? null}
-                  />
-                </>
+                libraryResults
               )}
             </div>
           )}
@@ -652,6 +684,7 @@ export default function AssetPickerDialog({
           {tab === "team-logos" && canUseTeamLogos && (
             <TeamLogosBrowser
               mode="pick"
+              fillViewport={isDesktop}
               selectedUrl={selectedUrl || null}
               onSelect={picked => applyPick(picked.url, picked.alt, picked.suggestedWidth)}
             />
@@ -660,6 +693,7 @@ export default function AssetPickerDialog({
           {tab === "game-assets" && (
             <GameAssetsBrowser
               mode="pick"
+              fillViewport={isDesktop}
               selectedUrl={selectedUrl || null}
               onSelect={picked => applyPick(picked.url, picked.alt, picked.suggestedWidth)}
             />

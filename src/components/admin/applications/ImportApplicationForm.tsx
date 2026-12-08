@@ -21,7 +21,7 @@
  * one on a form that already has thirteen fields.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Import, Trash2, UserPlus } from "lucide-react";
 import { ColorField, ErrorLine, TeamStylePreview } from "../adminUi";
@@ -62,6 +62,7 @@ import { TooltipHint } from "../../TooltipHint";
 interface Props {
   conf: string;
   onDone: (message: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /** One row of the roster being staged. `key` is local, for React; nothing about it is sent. */
@@ -74,7 +75,7 @@ interface StagedMember {
 const ADMIN_OWNER_NOTE =
   "Owner is how the league records who runs the team. Control of the application stays with the submitter above regardless.";
 
-export function ImportApplicationForm({ conf, onDone }: Props) {
+export function ImportApplicationForm({ conf, onDone, onDirtyChange }: Props) {
   const qc = useQueryClient();
 
   const [submitter, setSubmitter] = useState<PickedPerson | null>(null);
@@ -93,6 +94,24 @@ export function ImportApplicationForm({ conf, onDone }: Props) {
 
   const [members, setMembers] = useState<StagedMember[]>([]);
   const [nextKey, setNextKey] = useState(1);
+
+  const dirty =
+    submitter !== null ||
+    name !== "" ||
+    code !== "" ||
+    logo !== "" ||
+    organization !== "" ||
+    twitter !== "" ||
+    experience !== "" ||
+    message !== "" ||
+    rulesRead ||
+    ticketOpened ||
+    members.length > 0;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => { onDirtyChange?.(false); };
+  }, [dirty, onDirtyChange]);
 
   const trimmedName = name.trim();
   const trimmedCode = code.trim();
@@ -214,11 +233,11 @@ export function ImportApplicationForm({ conf, onDone }: Props) {
         />
       </SettingsRow>
 
-      <SettingsRow label="Primary Color">
+      <SettingsRow label="Primary color">
         <ColorField id="import-primary-color" label="Primary color" value={primary} onChange={setPrimary} />
       </SettingsRow>
 
-      <SettingsRow label="Secondary Color">
+      <SettingsRow label="Secondary color">
         <ColorField
           id="import-secondary-color"
           label="Secondary color"

@@ -1,27 +1,41 @@
 /**
  * One of the caller's own team applications, in whatever state it is in.
  *
- * Editable only while it is a `draft` or `rejected` — the two states upstream's `getOwnedDraft`
- * accepts. A rejected application is deliberately not a dead end: saving it clears the previous
- * decision and returns it to `draft`, which is why the card labels that state "Changes needed" and
- * keeps the form open.
+ * Editable only while it is `draft` or `rejected` (upstream's `getOwnedDraft`). Saving a rejected
+ * application returns it to `draft` and clears the previous decision.
  *
- * The readiness checklist below duplicates the server's `publicationIssues`. That is a deliberate
- * exception to not re-deriving server logic, and a narrow one: it is form guidance computed from the
- * members this card already has, it decides nothing, and the `409` from Submit remains the only
- * authority. The alternative is a Submit button that fails with a list of surprises.
+ * The readiness checklist mirrors upstream's `publicationIssues` (including the required single
+ * owner, two contacts, five starters, at most five subs, no pending invites, and verified Riot
+ * accounts for every playing member) plus the two client confirmations (rules and Discord ticket).
+ * The API's submit `409` remains authoritative.
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, RefreshCw, Send, Trash2, UserPlus, X } from "lucide-react";
 import {
-  ErrorLine,
-} from "../admin/adminUi";
+  AlertCircle,
+  Check,
+  ExternalLink,
+  Pencil,
+  RefreshCw,
+  Send,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { ErrorLine } from "../admin/adminUi";
 import { LABEL_CLASS } from "../stats/FilterBar";
 import { PlayerLink } from "../profile/PlayerLink";
 import { ConfirmButton } from "../ConfirmButton";
-import { ApplicationForm } from "./ApplicationForm";
+import { CopyAction } from "../CopyAction";
+import { OpggLink } from "../OpggLink";
+import { TooltipHint } from "../TooltipHint";
+import { DiscordHandleCopy } from "../players/DiscordHandleCopy";
+import { PlayerAvatar } from "../players/PlayerIdentity";
+import { ApplicationForm, RulesAcknowledgement, TicketAcknowledgement } from "./ApplicationForm";
 import { InviteMember } from "./InviteMember";
 import {
   ApplicationDetailsBlock,
@@ -31,9 +45,9 @@ import {
   isPlaying,
   memberLabel,
   RankChip,
+  ROLE_LABEL,
   roleSummary,
   STARTER_ROLES,
-  ROLE_LABEL,
 } from "./applyUi";
 import { queryRoots } from "../../lib/queries";
 import { fmtKickoff } from "../../lib/utils";
@@ -42,42 +56,68 @@ import {
   readApplicationDetails,
   refreshApplicationAccounts,
   refusalOf,
+  replaceApplication,
   revokeInvitation,
   submitApplication,
   withdrawApplication,
+  writeApplicationDetails,
   type ApplicationDetails,
   type ApplicationMember,
   type TeamApplication,
+  type TeamMemberRole,
 } from "../../lib/api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { PlayerAvatar } from "../players/PlayerIdentity";
 
-/** Whether the applicant may still change this application. Mirrors upstream's `getOwnedDraft`. */
 const EDITABLE = new Set(["draft", "rejected"]);
+
+type InvitePanelState =
+  | null
+  | { kind: "new"; initialRole?: TeamMemberRole }
+  | { kind: "self" }
+  | { kind: "edit"; member: ApplicationMember };
 
 interface Props {
   application: TeamApplication;
   /** The signed-in profile, so the card knows whether it is the applicant's copy or a member's. */
   myProfileId: number | null;
+  /** Whether intake is currently open for this conference. Defaults to true when unknown. */
+  applicationsOpen?: boolean;
+  /** Whether this conference is publicly listed (controls whether published team link is clickable). */
+  listed?: boolean;
+  /** Explicit rulebook URL if already loaded by the parent page. */
+  rulebookUrl?: string | null;
   onSaved: (message: string) => void;
 }
 
-export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
+export function ApplicationCard({
+  application,
+  myProfileId,
+  applicationsOpen = true,
+  listed = true,
+  rulebookUrl,
+  onSaved,
+}: Props) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
-  // One panel, two jobs: `true` invites somebody new, a member edits that member's roles. Owned here
-  // rather than in `RosterList` so opening a row's editor closes the invite form and vice versa —
-  // two open at once would be two forms racing the same upsert.
-  const [inviting, setInviting] = useState<true | ApplicationMember | null>(null);
+  const [inviting, setInviting] = useState<InvitePanelState>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
 
   const conf = application.conf;
   const owned = myProfileId !== null && application.submittedByProfileId === myProfileId;
   const editable = owned && EDITABLE.has(application.status);
-  // Somebody the captain removed is gone from this page. Upstream keeps serving them, since a
-  // reviewer reads invitation history, but on the applicant's own roster a "Removed" row is clutter
-  // that outlives every refresh, and re-inviting the person is an upsert that works whether or not
-  // the old row is on screen. Declined people stay: that is an answer the captain needs to see.
+  const canEditOpen = editable && applicationsOpen;
+  // Hide revoked members from applicants; keep declined members so captains see who said no.
   const members = (application.members ?? []).filter(m => m.status !== "revoked");
+  const isCaptainOnRoster =
+    myProfileId !== null && members.some(m => m.profileId === myProfileId);
+  const hasPendingInvites = members.some(m => m.status === "pending");
+  const hasVerifiedPlayers = members.some(
+    m => m.status === "accepted" && isPlaying(m.roles) && m.riot.verifiedAccounts > 0,
+  );
+  const invitePageUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/team-invitations` : "/team-invitations";
 
   const submit = useMutation({
     mutationFn: () => submitApplication(conf, application.id),
@@ -95,8 +135,6 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
     },
   });
 
-  // Answers the whole application, so the list this card renders is replaced wholesale rather than
-  // patched member by member.
   const refresh = useMutation({
     mutationFn: () => refreshApplicationAccounts(conf, application.id),
     onSuccess: async () => {
@@ -105,19 +143,68 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
     },
   });
 
+  // Persists the Rules or Discord Ticket confirmation checkboxes directly from the Submit panel
+  // without forcing the captain back into "Edit team details".
+  const saveConfirmation = useMutation({
+    mutationFn: (patch: Partial<Pick<ApplicationDetails, "rulesAcknowledged" | "ticketOpened">>) => {
+      const current = readApplicationDetails(application.applicationMetadata);
+      return replaceApplication(conf, application.id, {
+        name: application.teamName,
+        code: application.teamCode,
+        logo: application.logo,
+        color: application.color,
+        colorSecondary: application.colorSecondary,
+        applicationMetadata: writeApplicationDetails(application.applicationMetadata, {
+          ...current,
+          ...patch,
+        }),
+        message: application.applicantMessage,
+      });
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryRoots.applications });
+    },
+  });
+
+  const checkForUpdates = async () => {
+    setCheckingUpdates(true);
+    try {
+      await qc.invalidateQueries({ queryKey: queryRoots.applications });
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
   const details = readApplicationDetails(application.applicationMetadata);
-  const blockers = readinessBlockers(members, details);
+  const blockers = readinessBlockers(members, details, myProfileId);
   const submitRefusal = submit.isError ? refusalOf(submit.error) : null;
 
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-bg2">
-      {/* The team as the site will draw it, colors included: the header *is* the color preview. */}
       <ApplicationTeamHeader team={application} />
 
       <div className="p-5">
-        <StatusNote application={application} owned={owned} />
+        <StatusNote application={application} owned={owned} listed={listed} />
 
-        {/* Hidden while the form is open, since the form is showing the same answers as inputs. */}
+        {editable && !applicationsOpen && (
+          <Alert className="mt-4 border-ccs-orange/40 bg-ccs-orange/10">
+            <AlertCircle size={15} className="text-ccs-orange" aria-hidden="true" />
+            <AlertDescription className="text-text-secondary">
+              Applications are closed for this league, so this draft can no longer be submitted.
+              Contact league staff on Discord if you need help.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {!editing && application.applicantMessage && (
+          <div className="mt-4 rounded-md border border-border bg-bg3 p-3">
+            <span className={LABEL_CLASS}>Note for the league staff</span>
+            <p className="whitespace-pre-wrap text-sm text-text-secondary">
+              {application.applicantMessage}
+            </p>
+          </div>
+        )}
+
         {!editing && <ApplicationDetailsBlock details={details} />}
 
         {editable && (
@@ -143,41 +230,101 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
 
         <div className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-heading text-sm text-text-bright">Roster</h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="font-heading text-sm text-text-bright">Roster</h3>
+              {application.links && (
+                <OpggLink links={application.links} team={application.teamName} />
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-              {/* Ranks come from a cache upstream, never a live lookup, so somebody who linked an
-                account a minute ago sees "Rank pending" until this is pressed. */}
-              <Button
-                variant="outline"
-                type="button"
-                onClick={() => refresh.mutate()}
-                disabled={refresh.isPending}
-              >
-                <RefreshCw size={15} aria-hidden="true" />
-                {refresh.isPending ? "Checking…" : "Refresh ranks"}
-              </Button>
-              {editable && inviting === null && (
-                <Button variant="outline" type="button" onClick={() => setInviting(true)}>
-                  <UserPlus size={15} aria-hidden="true" />
+              {hasPendingInvites && (
+                <CopyAction
+                  text={invitePageUrl}
+                  title="Copy the team invitations page link to share with your players"
+                  label="Copy invite link"
+                  message="Invite page link copied."
+                  onReport={msg => {
+                    setCopyError(null);
+                    toast.success(msg);
+                  }}
+                  onError={setCopyError}
+                />
+              )}
+              {(editable || application.status === "submitted") && (
+                <Button
+                  variant="quiet"
+                  size="inline"
+                  type="button"
+                  onClick={() => void checkForUpdates()}
+                  disabled={checkingUpdates}
+                >
+                  <RefreshCw
+                    size={13}
+                    aria-hidden="true"
+                    className={checkingUpdates ? "animate-spin" : ""}
+                  />
+                  {checkingUpdates ? "Refreshing…" : "Check updates"}
+                </Button>
+              )}
+              {application.status !== "published" && hasVerifiedPlayers && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => refresh.mutate()}
+                  disabled={refresh.isPending}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  {refresh.isPending ? "Checking…" : "Refresh ranks"}
+                </Button>
+              )}
+              {canEditOpen && !isCaptainOnRoster && myProfileId !== null && inviting === null && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setInviting({ kind: "self" })}
+                >
+                  <UserCheck size={14} aria-hidden="true" />
+                  Add myself
+                </Button>
+              )}
+              {canEditOpen && inviting === null && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setInviting({ kind: "new" })}
+                >
+                  <UserPlus size={14} aria-hidden="true" />
                   Invite a player
                 </Button>
               )}
             </div>
           </div>
-          <ErrorLine message={refresh.isError ? errorMessage(refresh.error) : null} />
+          <ErrorLine message={refresh.isError ? errorMessage(refresh.error) : copyError} />
+
+          {application.members !== undefined && editable && (
+            <SlotChecklist
+              members={members}
+              canInvite={canEditOpen}
+              onPickRole={role => setInviting({ kind: "new", initialRole: role })}
+            />
+          )}
 
           {application.members === undefined ? (
             <p className="mt-2 text-sm text-text-dim">
-              This deployment isn't serving the roster yet.
+              This deployment isn&apos;t serving the roster yet.
             </p>
           ) : (
             <RosterList
               conf={conf}
               applicationId={application.id}
               members={members}
-              editable={editable}
+              editable={canEditOpen}
               myProfileId={myProfileId}
-              onEdit={setInviting}
+              invitePageUrl={invitePageUrl}
+              onEdit={member => setInviting({ kind: "edit", member })}
               onSaved={onSaved}
             />
           )}
@@ -185,15 +332,22 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
           {inviting !== null && (
             <div className="mt-3">
               <InviteMember
-                // Keyed on the target so switching from one member's editor to another's resets the
-                // role picker to that member rather than carrying the previous selection across.
-                key={inviting === true ? "new" : inviting.id}
+                key={
+                  inviting.kind === "edit"
+                    ? `edit-${inviting.member.id}`
+                    : inviting.kind === "self"
+                      ? "self"
+                      : `new-${inviting.initialRole ?? "any"}`
+                }
                 conf={conf}
                 applicationId={application.id}
                 members={members}
-                editing={inviting === true ? undefined : inviting}
-                onDone={message => {
-                  setInviting(null);
+                myProfileId={myProfileId}
+                selfProfileId={inviting.kind === "self" && myProfileId !== null ? myProfileId : undefined}
+                initialRole={inviting.kind === "new" ? inviting.initialRole : undefined}
+                editing={inviting.kind === "edit" ? inviting.member : undefined}
+                onDone={(message, opts) => {
+                  if (!opts?.keepOpen) setInviting(null);
                   onSaved(message);
                 }}
                 onCancel={() => setInviting(null)}
@@ -204,14 +358,36 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
 
         {editable && (
           <div className="mt-6 border-t border-border pt-4">
+            <div className="mb-4 flex flex-col gap-3 rounded-md border border-border bg-bg3 p-3.5">
+              <span className={LABEL_CLASS}>Confirmations before submitting</span>
+              <RulesAcknowledgement
+                conf={conf}
+                rulebookUrl={rulebookUrl}
+                checked={details.rulesAcknowledged}
+                disabled={saveConfirmation.isPending}
+                onChange={checked => saveConfirmation.mutate({ rulesAcknowledged: checked })}
+              />
+              <TicketAcknowledgement
+                checked={details.ticketOpened}
+                disabled={saveConfirmation.isPending}
+                onChange={checked => saveConfirmation.mutate({ ticketOpened: checked })}
+              />
+              <ErrorLine
+                message={saveConfirmation.isError ? errorMessage(saveConfirmation.error) : null}
+              />
+            </div>
+
             {blockers.length > 0 && (
               <div className="mb-3">
                 <span className={LABEL_CLASS}>Before you can submit</span>
                 <ul className="flex flex-col gap-1">
                   {blockers.map(blocker => (
-                    <li key={blocker} className="flex items-start gap-2 text-sm text-text-secondary">
+                    <li
+                      key={blocker.key}
+                      className="flex items-start gap-2 text-sm text-text-secondary"
+                    >
                       <X size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-ccs-orange" />
-                      {blocker}
+                      <span>{blocker.content}</span>
                     </li>
                   ))}
                 </ul>
@@ -220,14 +396,19 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
             {blockers.length === 0 && (
               <p className="mb-3 flex items-center gap-2 text-sm text-ccs-green">
                 <Check size={15} aria-hidden="true" />
-                Your roster is complete.
+                Your application is ready to submit.
               </p>
             )}
 
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
-                disabled={submit.isPending || blockers.length > 0}
+                disabled={
+                  !applicationsOpen ||
+                  submit.isPending ||
+                  saveConfirmation.isPending ||
+                  blockers.length > 0
+                }
                 onClick={() => submit.mutate()}
               >
                 <Send size={15} aria-hidden="true" />
@@ -269,12 +450,115 @@ export function ApplicationCard({ application, myProfileId, onSaved }: Props) {
   );
 }
 
-/**
- * The status pill and what that state means for the person reading it, and what to do about it.
- * The pill sits here rather than in the header because the header is now the team's own colors, and
- * a status chip on a gradient is a chip nobody can read.
- */
-function StatusNote({ application, owned }: { application: TeamApplication; owned: boolean }) {
+/** Compact visual summary of required roster slots, with one-click invite on empty lanes. */
+function SlotChecklist({
+  members,
+  canInvite,
+  onPickRole,
+}: {
+  members: readonly ApplicationMember[];
+  canInvite: boolean;
+  onPickRole: (role: TeamMemberRole) => void;
+}) {
+  const active = members.filter(m => m.status === "accepted" || m.status === "pending");
+  const accepted = members.filter(m => m.status === "accepted");
+  const ownerCount = accepted.filter(m => m.roles.some(r => r.role === "owner")).length;
+  const contactCount = accepted.filter(m => m.roles.some(r => r.role === "contact")).length;
+  const subCount = accepted.filter(m => m.roles.some(r => r.role === "sub")).length;
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {STARTER_ROLES.map(role => {
+        const holder = active.find(m => m.roles.some(r => r.role === role));
+        const ready =
+          holder?.status === "accepted" && holder.riot.verifiedAccounts > 0;
+        const needsWork =
+          holder !== undefined &&
+          (holder.status === "pending" || holder.riot.verifiedAccounts === 0);
+
+        const tone = ready
+          ? "border-ccs-green/40 bg-ccs-green/10 text-ccs-green"
+          : needsWork
+            ? "border-ccs-orange/40 bg-ccs-orange/10 text-ccs-orange"
+            : "border-dashed border-border text-text-dim hover:border-brand hover:text-text-bright";
+
+        const stateText = ready
+          ? `${ROLE_LABEL[role]}: ${memberLabel(holder)} (ready)`
+          : holder?.status === "pending"
+            ? `${ROLE_LABEL[role]}: ${memberLabel(holder)} (waiting for response)`
+            : holder
+              ? `${ROLE_LABEL[role]}: ${memberLabel(holder)} (needs verified Riot account)`
+              : `Click to invite ${ROLE_LABEL[role]}`;
+
+        if (!holder && canInvite) {
+          return (
+            <TooltipHint key={role} content={stateText}>
+              <button
+                type="button"
+                onClick={() => onPickRole(role)}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 font-heading text-[11px] transition-colors ${tone}`}
+              >
+                <UserPlus size={11} aria-hidden="true" />
+                {ROLE_LABEL[role]}
+              </button>
+            </TooltipHint>
+          );
+        }
+
+        return (
+          <TooltipHint key={role} content={stateText}>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-heading text-[11px] ${tone}`}
+            >
+              {ready && <Check size={11} aria-hidden="true" />}
+              {ROLE_LABEL[role]}
+            </span>
+          </TooltipHint>
+        );
+      })}
+
+      <span
+        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-heading text-[11px] ${
+          ownerCount === 1
+            ? "border-ccs-green/40 bg-ccs-green/10 text-ccs-green"
+            : "border-border text-text-dim"
+        }`}
+      >
+        Owner {ownerCount}/1
+      </span>
+      <span
+        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-heading text-[11px] ${
+          contactCount >= 2
+            ? "border-ccs-green/40 bg-ccs-green/10 text-ccs-green"
+            : "border-border text-text-dim"
+        }`}
+      >
+        Contacts {contactCount}/2
+      </span>
+      {subCount > 0 && (
+        <span
+          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-heading text-[11px] ${
+            subCount <= 5
+              ? "border-border text-text-secondary"
+              : "border-ccs-red/50 text-ccs-red"
+          }`}
+        >
+          Subs {subCount}/5
+        </span>
+      )}
+    </div>
+  );
+}
+
+function StatusNote({
+  application,
+  owned,
+  listed,
+}: {
+  application: TeamApplication;
+  owned: boolean;
+  listed: boolean;
+}) {
   const note = (() => {
     if (!owned) {
       return `${application.submittedBy?.name ?? "Someone else"} runs this application. You're on the roster.`;
@@ -298,6 +582,18 @@ function StatusNote({ application, owned }: { application: TeamApplication; owne
       <div className="flex flex-wrap items-center gap-2.5">
         <ApplicationStatusPill status={application.status} />
         <p className="text-sm text-text-secondary">{note}</p>
+        {application.status === "published" &&
+          application.publishedTeamId !== null &&
+          application.publishedTeamId > 0 &&
+          listed && (
+            <Link
+              to={`/teams/${application.publishedTeamId}`}
+              className="inline-flex items-center gap-1 text-sm text-brand no-underline hover:underline"
+            >
+              View team page
+              <ExternalLink size={13} aria-hidden="true" />
+            </Link>
+          )}
       </div>
       {application.decisionMessage && (
         <div className="mt-2 rounded-md border border-border bg-bg3 p-3">
@@ -318,20 +614,23 @@ interface RosterProps {
   members: readonly ApplicationMember[];
   editable: boolean;
   myProfileId: number | null;
-  /** Opens the role editor for one member — the panel above owns which one is open. */
+  invitePageUrl: string;
   onEdit: (member: ApplicationMember) => void;
   onSaved: (message: string) => void;
 }
 
-/**
- * Everyone still on the application, answered and unanswered alike.
- *
- * Declined people stay in the list rather than disappearing: a captain needs to see that somebody
- * said no rather than wondering whether the invitation ever sent. Revoked people do not reach this
- * list at all; the card above filters them out, and the comment there says why.
- */
-function RosterList({ conf, applicationId, members, editable, myProfileId, onEdit, onSaved }: RosterProps) {
+function RosterList({
+  conf,
+  applicationId,
+  members,
+  editable,
+  myProfileId,
+  invitePageUrl,
+  onEdit,
+  onSaved,
+}: RosterProps) {
   const qc = useQueryClient();
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const revoke = useMutation({
     mutationFn: (memberId: number) => revokeInvitation(conf, applicationId, memberId),
@@ -342,144 +641,209 @@ function RosterList({ conf, applicationId, members, editable, myProfileId, onEdi
   });
 
   if (members.length === 0) {
-    return <p className="mt-2 text-sm text-text-dim">Nobody invited yet.</p>;
+    return (
+      <p className="mt-2 text-sm text-text-dim">
+        Nobody on the roster yet. Add yourself or invite your teammates above.
+      </p>
+    );
   }
 
   return (
     <>
       <ul className="mt-3 flex flex-col">
-        {members.map(member => (
-          <li
-            key={member.id}
-            className="flex flex-wrap items-center gap-2.5 border-b border-border py-2.5 last:border-b-0"
-          >
-            <PlayerAvatar src={member.avatar} />
-            <PlayerLink profileId={member.profileId} className="text-brand no-underline hover:underline">
-              {memberLabel(member)}
-            </PlayerLink>
-            {member.profileId === myProfileId && (
-              <span className="text-[10px] text-text-dim">you</span>
-            )}
-            <span className="text-xs text-text-secondary">{roleSummary(member.roles)}</span>
-            <InvitationStatusPill status={member.status} perspective="captain" />
-            {/* Only for the lineup. An owner or contact who does not play has no account
-                requirement, so a chip on their row would read as a demand nobody is making. */}
-            {isPlaying(member.roles) && <RankChip riot={member.riot} />}
-            {member.status === "pending" && member.dmStatus === "failed" && (
-              <span
-                className="text-xs text-ccs-orange"
-                title="Their Discord DMs are probably closed. The invitation is still waiting for them on the site."
+        {members.map(member => {
+          const isDeclined = member.status === "declined";
+          return (
+            <li
+              key={member.id}
+              className="flex flex-wrap items-center gap-2.5 border-b border-border py-2.5 last:border-b-0"
+            >
+              <PlayerAvatar src={member.avatar} />
+              <PlayerLink
+                profileId={member.profileId}
+                className="text-brand no-underline hover:underline"
               >
-                DM failed
-              </span>
-            )}
-            {/* Both actions include your own row. A captain invites themselves like anybody else, so
-                there is no reason theirs should be the one nobody can fix. */}
-            {editable && (
-              <span className="ml-auto flex gap-2">
-                <Button variant="outline" size="sm" type="button" onClick={() => onEdit(member)}>
-                  <Pencil size={13} aria-hidden="true" />
-                  Roles
-                </Button>
-                <ConfirmButton
-                  title={`Remove ${memberLabel(member)}?`}
-                  description={
-                    member.status === "accepted"
-                      ? "They've already accepted, so they'll be taken off the roster and told about it on Discord. You can invite them again afterwards."
-                      : "Their invitation is canceled. You can invite them again afterwards."
-                  }
-                  confirmLabel="Remove"
-                  onConfirm={() => revoke.mutate(member.id)}
-                  disabled={revoke.isPending}
-                  trigger={
-                    <Button variant="destructive" size="sm" type="button">
-                      <X size={13} aria-hidden="true" />
-                      Remove
-                    </Button>
-                  }
-                />
-              </span>
-            )}
-          </li>
-        ))}
+                {memberLabel(member)}
+              </PlayerLink>
+              {member.handle && (
+                <DiscordHandleCopy handle={member.handle} onError={setCopyError} />
+              )}
+              {member.profileId === myProfileId && (
+                <span className="text-[10px] text-text-dim">you</span>
+              )}
+              <span className="text-xs text-text-secondary">{roleSummary(member.roles)}</span>
+              <InvitationStatusPill status={member.status} perspective="captain" />
+              {isPlaying(member.roles) && <RankChip riot={member.riot} />}
+              {member.status === "pending" && member.dmStatus === "failed" && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-ccs-orange">
+                  <TooltipHint content="Their Discord DMs are probably closed. The invitation is still waiting in their website inbox.">
+                    <span>DM failed (share invite link)</span>
+                  </TooltipHint>
+                  <CopyAction
+                    text={invitePageUrl}
+                    title="Copy team invitations link"
+                    message="Invite page link copied."
+                    onReport={msg => {
+                      setCopyError(null);
+                      toast.success(msg);
+                    }}
+                    onError={setCopyError}
+                  />
+                </span>
+              )}
+              {editable && (
+                <span className="ml-auto flex gap-2">
+                  <Button variant="outline" size="sm" type="button" onClick={() => onEdit(member)}>
+                    {isDeclined ? (
+                      <>
+                        <UserPlus size={13} aria-hidden="true" />
+                        Re-invite
+                      </>
+                    ) : (
+                      <>
+                        <Pencil size={13} aria-hidden="true" />
+                        Roles
+                      </>
+                    )}
+                  </Button>
+                  {/* Upstream revoke only accepts pending or accepted invitations; declined rows stay as history unless re-invited. */}
+                  {!isDeclined && (
+                    <ConfirmButton
+                      title={`Remove ${memberLabel(member)}?`}
+                      description={
+                        member.status === "accepted"
+                          ? "They've already accepted, so they'll be taken off the roster. You can invite them again afterwards."
+                          : "Their invitation is canceled. You can invite them again afterwards."
+                      }
+                      confirmLabel="Remove"
+                      onConfirm={() => revoke.mutate(member.id)}
+                      disabled={revoke.isPending}
+                      trigger={
+                        <Button variant="destructive" size="sm" type="button">
+                          <X size={13} aria-hidden="true" />
+                          Remove
+                        </Button>
+                      }
+                    />
+                  )}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
-      <ErrorLine message={revoke.isError ? errorMessage(revoke.error) : null} />
+      <ErrorLine message={revoke.isError ? errorMessage(revoke.error) : copyError} />
     </>
   );
 }
 
-/**
- * What still stands between this roster and a submission.
- *
- * The wording is the applicant's, not the server's: upstream says "exactly one accepted sup is
- * required", which is accurate and unreadable. Otherwise these are `publicationIssues`' rules, and
- * the server still has the final word.
- *
- * **One deliberate divergence: no owner blocker.** The `owner` role is optional here — see the
- * comment beside the contact check — while `publicationIssues` still requires exactly one until the
- * server change lands. Until then a team with no owner clears this list and Submit answers `409`,
- * which the card renders verbatim with its issue list; that is the interim, not a mistake to repair
- * by putting the blocker back.
- */
+interface BlockerItem {
+  key: string;
+  content: ReactNode;
+}
+
 function readinessBlockers(
   members: readonly ApplicationMember[],
   details: ApplicationDetails,
-): string[] {
-  const blockers: string[] = [];
+  myProfileId: number | null,
+): BlockerItem[] {
+  const blockers: BlockerItem[] = [];
 
-  // First, because these are the ones the applicant can clear on their own without waiting for anybody.
   if (!details.rulesAcknowledged) {
-    blockers.push("Confirm you've read the league rules. The check box is under \"Edit team details\".");
+    blockers.push({
+      key: "rules",
+      content: "Confirm you've read the league rules above.",
+    });
   }
   if (!details.ticketOpened) {
-    blockers.push(
-      "Open a team apps ticket in #ticket-questions on Discord, then confirm it by checking the box under \"Edit team details\".",
-    );
+    blockers.push({
+      key: "ticket",
+      content: "Open a team apps ticket in #ticket-questions on Discord and check the box above.",
+    });
   }
+
   const accepted = members.filter(m => m.status === "accepted");
   const holds = (role: string) =>
     accepted.filter(m => m.roles.some(assignment => assignment.role === role));
 
   const waiting = members.filter(m => m.status === "pending");
   if (waiting.length > 0) {
-    blockers.push(
-      waiting.length === 1
-        ? `${memberLabel(waiting[0])} hasn't answered yet — wait for them, or remove them.`
-        : `${waiting.length} people haven't answered yet. Wait for them, or remove them.`,
-    );
+    blockers.push({
+      key: "pending",
+      content:
+        waiting.length === 1
+          ? `${memberLabel(waiting[0])} hasn't answered yet. Wait for them, or remove them.`
+          : `${waiting.length} people haven't answered yet. Wait for them, or remove them.`,
+    });
   }
 
-  // No owner blocker. `owner` is a label the league records, not a requirement and not authority:
-  // control of an application follows whoever created it, so a team that names nobody its owner is
-  // a complete team. The contact requirement stays — the league has to have somebody to write to,
-  // and it is **two**, because one contact is one point of failure for a whole season of messages.
+  const owners = holds("owner").length;
+  if (owners === 0) {
+    blockers.push({ key: "owner-missing", content: "Assign a team owner." });
+  } else if (owners > 1) {
+    blockers.push({ key: "owner-multi", content: "Only one person can be the team owner." });
+  }
+
   const contacts = holds("contact").length;
-  if (contacts === 0) blockers.push("The team needs two points of contact.");
-  else if (contacts === 1) blockers.push("Name a second point of contact.");
+  if (contacts === 0) {
+    blockers.push({ key: "contacts-0", content: "The team needs two points of contact." });
+  } else if (contacts === 1) {
+    blockers.push({ key: "contacts-1", content: "Name a second point of contact." });
+  }
 
   const missing = STARTER_ROLES.filter(role => holds(role).length === 0);
   if (missing.length > 0) {
-    blockers.push(
-      `Still need a confirmed ${missing.map(role => ROLE_LABEL[role].toLowerCase()).join(", ")}.`,
-    );
+    blockers.push({
+      key: "starters-missing",
+      content: `Still need a confirmed ${missing.map(role => ROLE_LABEL[role].toLowerCase()).join(", ")}.`,
+    });
   }
   for (const role of STARTER_ROLES) {
     if (holds(role).length > 1) {
-      blockers.push(`Two people are down as ${ROLE_LABEL[role].toLowerCase()}.`);
+      blockers.push({
+        key: `starter-dup-${role}`,
+        content: `Two people are down as ${ROLE_LABEL[role].toLowerCase()}.`,
+      });
     }
   }
 
-  if (holds("sub").length > 5) blockers.push("Five substitutes at most.");
+  if (holds("sub").length > 5) {
+    blockers.push({ key: "subs-max", content: "Five substitutes at most." });
+  }
 
-  // Everyone in the lineup — starters and bench — needs a Riot account they have proved they own.
-  // Named per person, because the fix is per person: whoever it is has to go and link theirs.
-  // A contact or owner who does not play is exempt.
   const unlinked = accepted.filter(m => isPlaying(m.roles) && m.riot.verifiedAccounts === 0);
-  if (unlinked.length > 0) {
-    blockers.push(
-      `${unlinked.map(memberLabel).join(", ")} ${unlinked.length === 1 ? "needs" : "need"
-      } a linked Riot account. They can add one under Settings → Connections.`,
-    );
+  const selfUnlinked = myProfileId !== null && unlinked.some(m => m.profileId === myProfileId);
+  const othersUnlinked = unlinked.filter(m => m.profileId !== myProfileId);
+
+  if (selfUnlinked) {
+    blockers.push({
+      key: "riot-self",
+      content: (
+        <>
+          You need a verified Riot account. Add and verify one under{" "}
+          <Link to="/settings/connections" className="text-brand no-underline hover:underline">
+            Settings &rarr; Connections
+          </Link>
+          .
+        </>
+      ),
+    });
+  }
+  if (othersUnlinked.length > 0) {
+    blockers.push({
+      key: "riot-others",
+      content: (
+        <>
+          {othersUnlinked.map(memberLabel).join(", ")}{" "}
+          {othersUnlinked.length === 1 ? "needs" : "need"} a verified Riot account. They can add
+          and verify one under{" "}
+          <Link to="/settings/connections" className="text-brand no-underline hover:underline">
+            Settings &rarr; Connections
+          </Link>
+          .
+        </>
+      ),
+    });
   }
 
   return blockers;

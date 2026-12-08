@@ -53,7 +53,9 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PlayerAvatar } from "../../players/PlayerIdentity";
+import { TooltipHint } from "../../TooltipHint";
 
 export function ImportApplicationsSection() {
   const { data, isPending, error } = useQuery(queries.adminLeagues());
@@ -62,14 +64,25 @@ export function ImportApplicationsSection() {
   const [selected, setSelected] = useState<string | null>(null);
   // Bumped after every import so the form remounts empty for the next row of the spreadsheet.
   const [imports, setImports] = useState(0);
+  const [formDirty, setFormDirty] = useState(false);
+  const [pendingConf, setPendingConf] = useState<string | null>(null);
 
-  // A hidden season is the only kind an application can be imported into, so the first one is the
-  // default; falling back to whatever is first keeps the picker honest when there is none.
   const conf =
     selected ?? leagues.find(l => l.listed === false)?.conf ?? leagues[0]?.conf ?? "";
   const league = leagues.find(l => l.conf === conf) ?? null;
 
+  const requestLeague = (nextConf: string) => {
+    if (nextConf === conf) return;
+    if (formDirty) {
+      setPendingConf(nextConf);
+      return;
+    }
+    setSelected(nextConf);
+  };
+
   if (isPending) return <p className="text-text-dim">Loading leagues…</p>;
+
+  const pendingLeague = pendingConf ? leagues.find(t => t.conf === pendingConf) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -82,7 +95,7 @@ export function ImportApplicationsSection() {
         <NativeSelect
           id="import-league"
           value={conf}
-          onChange={e => setSelected(e.target.value)}
+          onChange={e => requestLeague(e.target.value)}
         >
           {leagues.map(t => (
             <NativeSelectOption key={t.conf} value={t.conf}>
@@ -95,6 +108,38 @@ export function ImportApplicationsSection() {
           import.
         </p>
       </div>
+
+      {pendingLeague && (
+        <Alert className="border-ccs-orange/40 bg-ccs-orange/10">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-text-secondary">
+            <span>
+              You have unsaved entries in the import form. Switch to{" "}
+              <strong className="text-text-bright">{pendingLeague.name}</strong> and discard them?
+            </span>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setSelected(pendingLeague.conf);
+                  setPendingConf(null);
+                  setFormDirty(false);
+                }}
+              >
+                Switch anyway
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => setPendingConf(null)}
+              >
+                Stay here
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {league?.listed === true && (
         <div role="alert" className="rounded-lg border border-ccs-orange/40 bg-ccs-orange/10 p-4">
@@ -117,8 +162,10 @@ export function ImportApplicationsSection() {
               <ImportApplicationForm
                 key={`${conf}:${imports}`}
                 conf={conf}
+                onDirtyChange={setFormDirty}
                 onDone={message => {
                   toast.success(message);
+                  setFormDirty(false);
                   setImports(n => n + 1);
                 }}
               />
@@ -236,7 +283,7 @@ function ApplicationCard({ conf, application, onSaved }: CardProps) {
           <span>
             Submitter{" "}
             <PlayerLink profileId={application.submittedByProfileId} className="text-brand hover:underline">
-              {application.submittedBy?.name ?? `profile ${application.submittedByProfileId}`}
+              {application.submittedBy?.name ?? "Unnamed player"}
             </PlayerLink>
           </span>
           {application.createdAt && <span>· created {fmtKickoff(application.createdAt)}</span>}
@@ -335,12 +382,9 @@ function DmNote({ member }: { member: ApplicationMember }) {
   }
   if (member.dmStatus === "failed") {
     return (
-      <span
-        className="text-xs text-ccs-orange"
-        title="The invitation is still valid in their website inbox."
-      >
-        DM failed
-      </span>
+      <TooltipHint content="The invitation is still valid in their website inbox.">
+        <span className="text-xs text-ccs-orange">DM failed</span>
+      </TooltipHint>
     );
   }
   return <span className="text-xs text-text-dim">not messaged yet</span>;

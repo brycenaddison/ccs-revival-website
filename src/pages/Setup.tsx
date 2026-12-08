@@ -1,26 +1,16 @@
 /**
  * First-time setup for a newly Discord-created profile: who you are, then which accounts are you.
  *
- * Two steps, and the second one is the reason this stopped being a single form. A profile with no
- * Riot account attached is invisible to everything the site is for — no match attribution, no
- * statistics, no roster eligibility — and the only prompt to fix that used to be a Settings page
- * nobody had a reason to open. Asking here, once, while somebody is already filling in a form about
- * themselves, is the cheapest that question ever gets.
- *
- * **The accounts step is skippable and says so.** It is not a requirement upstream — `POST
- * /profiles/me/accounts` takes only `auth`, and setup completes without it — so gating the button on
- * it would be this page inventing a rule the API doesn't have, on the one screen a new member cannot
- * navigate away from.
- *
- * Setup is *complete* after step one: the presentation write is what clears `setupRequired`, and it
- * stays atomic. Step two is a prompt on the way out, which is why `SetupGate` had to learn to leave
- * a page mid-flow alone — see the comment there.
+ * Setup completes after step one (`PUT /profiles/me` clears `setupRequired`). Step two is a
+ * skippable prompt on the way out so new players can link and verify a Riot account right away.
+ * Finishing returns the user to any saved deep link (for example `/team-invitations` from a
+ * Discord DM) before falling back to their profile page.
  */
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowRight, Link2 } from "lucide-react";
 import { PageShell } from "../components/layout/PageShell";
 import { ProfilePresentationForm } from "../components/profile/ProfilePresentationForm";
 import { playerPath } from "../components/profile/PlayerLink";
@@ -29,15 +19,18 @@ import { UnverifiedAccounts } from "../components/settings/profile/UnverifiedAcc
 import { ErrorLine } from "../components/admin/adminUi";
 import { RiotAccountCards } from "../components/profile/RiotAccountCards";
 import { useAuth } from "../lib/authContext";
+import { consumeReturnTo, peekReturnTo, returnDestinationLabel } from "../lib/authReturnTo";
 import { queries } from "../lib/queries";
 import { errorMessage } from "../lib/api";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export default function Setup() {
-  const { profile, verification } = useAuth();
+  const { profile, verification, canLinkRiot, linkRiot } = useAuth();
   const navigate = useNavigate();
   /** The id from the save, so the finish button works even if the session refresh is still in air. */
   const [savedId, setSavedId] = useState<number | null>(null);
+  const [returnTo] = useState<string | null>(() => peekReturnTo());
 
   return (
     <PageShell maxWidth={760}>
@@ -49,7 +42,7 @@ export default function Setup() {
                 Step 1 of 2
               </p>
               <h1 className="font-display text-[28px] text-text-bright">
-                SET UP YOUR PLAYER PROFILE
+                Set up your player profile
               </h1>
               <p className="mb-7 mt-2 max-w-[620px] text-sm text-text-secondary">
                 Tell players, production, and content how to refer to you. These details are public
@@ -71,7 +64,13 @@ export default function Setup() {
             <AccountsStep
               profileId={savedId}
               canVerify={verification.profileIcon}
-              onDone={() => navigate(playerPath(savedId), { replace: true })}
+              canLinkRiot={canLinkRiot}
+              linkRiot={linkRiot}
+              returnTo={returnTo}
+              onDone={() => {
+                const next = consumeReturnTo() ?? returnTo;
+                navigate(next ?? playerPath(savedId), { replace: true });
+              }}
             />
           )}
         </div>
@@ -83,22 +82,41 @@ export default function Setup() {
 function AccountsStep({
   profileId,
   canVerify,
+  canLinkRiot,
+  linkRiot,
+  returnTo,
   onDone,
 }: {
   profileId: number;
   canVerify: boolean;
+  canLinkRiot: boolean;
+  linkRiot: () => Promise<void>;
+  returnTo: string | null;
   onDone: () => void;
 }) {
   const { data, isPending, error } = useQuery(queries.profileAccounts(profileId));
+
+  const verifiedCount = data?.accounts.length ?? 0;
+  const unverifiedCount = data?.unverifiedAccounts.length ?? 0;
+  const hasVerified = verifiedCount > 0;
+  const hasUnverifiedOnly = !hasVerified && unverifiedCount > 0;
+  const destinationLabel = returnDestinationLabel(returnTo);
+
+  const exitLabel = hasVerified
+    ? (destinationLabel ?? "Go to my profile")
+    : hasUnverifiedOnly
+      ? "Continue without verifying"
+      : "Skip for now";
 
   return (
     <>
       <p className="mb-1 font-heading text-xs text-brand">Step 2 of 2</p>
       <h1 className="font-display text-[28px] text-text-bright">
-        ADD YOUR RIOT ACCOUNTS
+        Add your Riot accounts
       </h1>
       <p className="mt-2 max-w-[620px] text-sm text-text-secondary">
-        Linking your Riot accounts helps scouting and roster staff. You'll need to verify your main account to be eligible for rosters.
+        Linking your Riot accounts helps scouting and roster staff. You&apos;ll need to verify at
+        least one account to be eligible for team rosters.
       </p>
       <p className="mt-1.5 max-w-[620px] text-xs text-text-dim">
         Already have an OP.GG multisearch link for your accounts? Paste it in to add them all at once.
@@ -107,13 +125,10 @@ function AccountsStep({
       {isPending ? (
         <p className="mt-6 text-text-dim">Loading your accounts…</p>
       ) : error ? (
-        // The step is optional, so a failed read must not trap anybody here: the error is shown and
-        // the way out below it still works.
+        // The step is optional, so a failed read must not trap anybody here.
         <ErrorLine message={`Couldn't load your accounts: ${errorMessage(error)}`} />
       ) : data ? (
         <>
-          {/* An account can already be attached before setup — signing in with Riot links one
-              outright — and leaving it off would read as this page not knowing about it. */}
           {data.accounts.length > 0 && (
             <div className="mt-5">
               <RiotAccountCards accounts={data.accounts} />
@@ -123,20 +138,43 @@ function AccountsStep({
         </>
       ) : (
         <p className="mt-6 text-text-dim">
-          Your accounts aren't available right now. You can add them in Settings later.
+          Your accounts aren&apos;t available right now. You can add them in Settings later.
         </p>
       )}
 
+      {canLinkRiot && (
+        <div className="mt-5 border-t border-border pt-4">
+          <Button type="button" variant="outline" size="sm" onClick={() => void linkRiot()}>
+            <Link2 size={14} aria-hidden="true" />
+            Sign in with Riot
+          </Button>
+          <p className="mt-1.5 text-xs text-text-dim">
+            Opens Riot sign-in in a pop-up and verifies the account in one step.
+          </p>
+        </div>
+      )}
+
+      {hasUnverifiedOnly && (
+        <Alert className="mt-5 border-ccs-orange/40 bg-ccs-orange/10">
+          <AlertCircle size={15} className="text-ccs-orange" aria-hidden="true" />
+          <AlertDescription className="text-text-secondary">
+            You added a Riot account, but it isn&apos;t verified yet. Complete the icon check above
+            before continuing if you&apos;re joining a team roster.
+          </AlertDescription>
+        </Alert>
+      )}
+
       <div className="mt-7 border-t border-border pt-5">
-        <Button type="button" onClick={onDone}>
-          {data && (data.accounts.length > 0 || data.unverifiedAccounts.length > 0)
-            ? "Go to my profile"
-            : "Skip for now"}
+        <Button
+          type="button"
+          variant={hasVerified ? "default" : "outline"}
+          onClick={onDone}
+        >
+          {exitLabel}
           <ArrowRight size={15} aria-hidden="true" />
         </Button>
         <p className="mt-2 text-xs text-text-dim">
-          Accounts can be added and verified any time in Settings →
-          Connections.
+          Accounts can be added and verified any time in Settings &rarr; Connections.
         </p>
       </div>
     </>

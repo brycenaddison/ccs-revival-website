@@ -1,22 +1,17 @@
 /**
- * Team registration — `/register`. The applicant side of the team-application workflow.
+ * Team registration (`/register`). The applicant side of the team-application workflow.
  *
- * This is where the nav's APPLY NOW button lands. JOIN CCS opens the configured Discord invite.
- *
- * The season being applied to comes from `GET /tournaments/applications/open`, **not** from the
- * site's `?conf=` selection. Those are different questions: the selector names the season you are
- * *reading*, while intake happens on a hidden conference that is deliberately absent from it. Using
- * the selector here would offer a league that has already published its teams.
- *
- * Signed in only. That is not a policy choice — the route is `401` for anonymous callers, because an
- * application belongs to a profile and an invitation is addressed to one. `RequireAuth` turns that
- * into a sign-in prompt rather than an error.
+ * When the API serves `GET /tournaments/applications/open` publicly, signed-out visitors can
+ * inspect open divisions, read intake notes, and open rulebooks before logging in with Discord.
+ * On older API deployments that return 401 anonymously, signed-out visitors see a contextual
+ * Discord sign-in prompt.
  */
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox } from "lucide-react";
+import { BookOpen, Inbox, LogIn } from "lucide-react";
+import { toast } from "sonner";
 import { PageShell } from "../components/layout/PageShell";
 import { RequireAuth } from "../components/auth/RequireAuth";
 import { ApplicationCard } from "../components/apply/ApplicationCard";
@@ -24,40 +19,132 @@ import { ApplicationForm } from "../components/apply/ApplicationForm";
 import { ApplicationStatusPill } from "../components/apply/applyUi";
 import { ErrorLine } from "../components/admin/adminUi";
 import { Markdown } from "../components/Markdown";
-import { toast } from "sonner";
+import { PillTabs } from "../components/PillTabs";
+import { useInvitationSummary } from "../hooks/useInvitations";
 import { useAuth } from "../lib/authContext";
 import { queries } from "../lib/queries";
-import { errorMessage } from "../lib/api";
+import { errorMessage, type ApplicationSeason } from "../lib/api";
 import { DISCORD_INVITE } from "../lib/siteLinks";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 
 export default function Register() {
+  const { isAuthenticated, loading } = useAuth();
+
   return (
     <PageShell maxWidth={880}>
       <h1 className="mb-1 font-display text-[30px] text-text-bright">
-        TEAM REGISTRATION
+        Team registration
       </h1>
       <p className="mb-6 text-sm text-text-secondary">
         Start a team, invite your players, and send it to the league for review.
       </p>
-      <RequireAuth>
+      {loading ? (
+        <div className="py-16 text-center text-text-subtle">Checking your session...</div>
+      ) : isAuthenticated ? (
         <ApplyPanel />
-      </RequireAuth>
+      ) : (
+        <AnonymousApplyView />
+      )}
     </PageShell>
+  );
+}
+
+/**
+ * Signed-out view: previews open divisions and intake notes when the API serves them publicly,
+ * falling back to `RequireAuth` on deployments where `/tournaments/applications/open` requires auth.
+ */
+function AnonymousApplyView() {
+  const { login } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { data, isPending, error } = useQuery(queries.publicOpenApplicationSeasons());
+
+  if (isPending) {
+    return <p className="text-text-dim">Checking which leagues are open…</p>;
+  }
+
+  // Older deployment returned 401 (`data === null`) or failed: prompt sign-in directly.
+  if (error || data === null || data === undefined) {
+    return (
+      <RequireAuth
+        signInTitle="Sign in to apply"
+        signInBody="Log in with Discord to view open divisions, start a team application, or manage your roster."
+      >
+        {null}
+      </RequireAuth>
+    );
+  }
+
+  if (data.length === 0) {
+    return <NoOpenLeaguesCard signedIn={false} />;
+  }
+
+  const paramConf = searchParams.get("conf");
+  const conf = paramConf && data.some(s => s.conf === paramConf) ? paramConf : data[0].conf;
+  const season = data.find(s => s.conf === conf) ?? data[0];
+
+  const selectConf = (nextConf: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("conf", nextConf);
+    setSearchParams(next, { replace: true });
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <DivisionSelector seasons={data} conf={conf} onSelect={selectConf} />
+
+      <SeasonBriefing season={season} />
+
+      <div className="rounded-lg border border-border bg-bg2 p-6">
+        <h2 className="font-display text-[20px] text-text-bright">Ready to register?</h2>
+        <p className="mt-2 text-sm text-text-secondary">
+          Log in with Discord to start a team application for{" "}
+          <span className="text-text-bright">{season.name}</span> or check invitations from another
+          captain.
+        </p>
+        <div className="mt-4">
+          <Button type="button" onClick={login}>
+            <LogIn size={15} aria-hidden="true" />
+            Log in with Discord
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
 function ApplyPanel() {
   const { profile } = useAuth();
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [formDirty, setFormDirty] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
+  const { pendingCount } = useInvitationSummary();
 
   const { data: seasons, isPending, error } = useQuery(queries.openApplicationSeasons());
   const open = seasons ?? [];
 
-  // An explicit choice wins; otherwise the first open season, which is the only one most of the time.
-  const conf = chosen && open.some(s => s.conf === chosen) ? chosen : open[0]?.conf ?? "";
+  const paramConf = searchParams.get("conf");
+  const conf = paramConf && open.some(s => s.conf === paramConf) ? paramConf : open[0]?.conf ?? "";
   const season = open.find(s => s.conf === conf) ?? null;
+
+  const commitConf = (nextConf: string) => {
+    setPendingSwitch(null);
+    setFormDirty(false);
+    const next = new URLSearchParams(searchParams);
+    next.set("conf", nextConf);
+    setSearchParams(next, { replace: true });
+  };
+
+  const requestConf = (nextConf: string) => {
+    if (nextConf === conf) return;
+    if (formDirty) {
+      setPendingSwitch(nextConf);
+      return;
+    }
+    commitConf(nextConf);
+  };
 
   if (isPending) return <p className="text-text-dim">Checking which leagues are open…</p>;
 
@@ -66,84 +153,69 @@ function ApplyPanel() {
   }
 
   if (open.length === 0) {
-    return (
-      <div className="rounded-lg border border-border bg-bg2 p-6">
-        <h2 className="font-display text-[20px] text-text-bright">
-          No league are taking teams right now.
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-          Registration opens before each season. Join the Discord and you'll hear about it there
-          first — and if somebody has already invited you to their team, the invitation is waiting in
-          your inbox.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-4 text-sm">
-          {/* Dropped rather than dead when the deployment has no invite configured — see
-              `lib/siteLinks.ts`. */}
-          {DISCORD_INVITE && (
-            <a
-              href={DISCORD_INVITE}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-brand no-underline hover:text-text-bright"
-            >
-              Open Discord
-            </a>
-          )}
-          <Link to="/team-invitations" className="text-brand no-underline hover:text-text-bright">
-            Your team invitations
-          </Link>
-        </div>
-      </div>
-    );
+    return <NoOpenLeaguesCard signedIn />;
   }
+
+  const pendingSeason = pendingSwitch ? open.find(s => s.conf === pendingSwitch) : null;
 
   return (
     <div className="flex flex-col gap-6">
-      {open.length > 1 && (
-        <div className="max-w-sm">
-          <Label className="mb-1" htmlFor="apply-conf">
-            Applying to
-          </Label>
-          <NativeSelect
-            id="apply-conf"
-            value={conf}
-            onChange={e => setChosen(e.target.value)}
-          >
-            {open.map(season => (
-              <NativeSelectOption key={season.conf} value={season.conf}>
-                {season.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-      )}
-      {open.length === 1 && (
-        <p className="text-sm text-text-secondary">
-          Applying to <span className="text-text-bright">{open[0].name}</span>.
-        </p>
+      {pendingCount > 0 && (
+        <Alert className="border-brand/40 bg-brand/5">
+          <Inbox size={15} className="text-brand" aria-hidden="true" />
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-text-secondary">
+            <span>
+              You have {pendingCount} pending team{" "}
+              {pendingCount === 1 ? "invitation" : "invitations"} waiting for your response.
+            </span>
+            <Link to="/team-invitations" className="font-heading text-xs text-brand no-underline hover:underline">
+              Review invitations
+            </Link>
+          </AlertDescription>
+        </Alert>
       )}
 
-      {/* The league's own "read this before you apply" copy, off the same list that named the
-          season — so it reaches an applicant while the Info page is still a draft, like the rulebook
-          the form links to. Rendered through the shared `Markdown` so it obeys the one Markdown
-          policy on the site. Absent means the league wrote none, and nothing is drawn for it. */}
-      {season?.applicationBody && (
-        <section className="rounded-lg border border-border bg-bg2 p-5">
-          <h2 className="font-display text-[20px] text-text-bright">
-            LEAGUE INFORMATION
-          </h2>
-          <div className="mt-2">
-            <Markdown body={season.applicationBody} />
-          </div>
-        </section>
+      <DivisionSelector seasons={open} conf={conf} onSelect={requestConf} />
+
+      {pendingSeason && (
+        <Alert className="border-ccs-orange/40 bg-ccs-orange/10">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-text-secondary">
+            <span>
+              You have unsaved team details in this form. Switch to{" "}
+              <strong className="text-text-bright">{pendingSeason.name}</strong> and discard them?
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" type="button" onClick={() => commitConf(pendingSeason.conf)}>
+                Switch anyway
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => setPendingSwitch(null)}
+              >
+                Stay here
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
 
-      <ConfApplications conf={conf} myProfileId={profile?.id ?? null} onSaved={toast.success} />
+      {season && <SeasonBriefing season={season} />}
+
+      <ConfApplications
+        key={conf}
+        conf={conf}
+        rulebookUrl={season?.rulebookUrl ?? null}
+        myProfileId={profile?.id ?? null}
+        onSaved={toast.success}
+        onDirtyChange={setFormDirty}
+      />
 
       <p className="flex items-center gap-2 text-sm text-text-dim">
         <Inbox size={15} aria-hidden="true" />
-        Invited to somebody else's team?{" "}
-        <Link to="/team-invitations" className="text-brand no-underline">
+        Invited to somebody else&apos;s team?{" "}
+        <Link to="/team-invitations" className="text-brand no-underline hover:underline">
           Check your invitations
         </Link>
       </p>
@@ -151,16 +223,137 @@ function ApplyPanel() {
   );
 }
 
-interface ConfProps {
+function DivisionSelector({
+  seasons,
+  conf,
+  onSelect,
+}: {
+  seasons: readonly ApplicationSeason[];
   conf: string;
-  myProfileId: number | null;
-  onSaved: (message: string) => void;
+  onSelect: (conf: string) => void;
+}) {
+  if (seasons.length === 1) {
+    return (
+      <p className="text-sm text-text-secondary">
+        Applying to <span className="text-text-bright">{seasons[0].name}</span>.
+      </p>
+    );
+  }
+
+  if (seasons.length <= 4) {
+    return (
+      <div>
+        <span className="mb-2 block font-heading text-xs text-text-secondary">Applying to</span>
+        <PillTabs
+          label="Division to apply to"
+          selected={conf}
+          onSelect={onSelect}
+          tabs={seasons.map(s => ({
+            key: s.conf,
+            label: s.codename ? `${s.codename} (${s.name})` : s.name,
+          }))}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-sm">
+      <Label className="mb-1" htmlFor="apply-conf">
+        Applying to
+      </Label>
+      <NativeSelect
+        id="apply-conf"
+        value={conf}
+        onChange={e => onSelect(e.target.value)}
+      >
+        {seasons.map(season => (
+          <NativeSelectOption key={season.conf} value={season.conf}>
+            {season.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
+  );
 }
 
-function ConfApplications({ conf, myProfileId, onSaved }: ConfProps) {
+function SeasonBriefing({ season }: { season: ApplicationSeason }) {
+  if (!season.applicationBody && !season.rulebookUrl) return null;
+
+  return (
+    <section className="rounded-lg border border-border bg-bg2 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-[20px] text-text-bright">League information</h2>
+        {season.rulebookUrl && (
+          <a
+            href={season.rulebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 font-heading text-xs text-brand no-underline hover:underline"
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            Read the rulebook
+          </a>
+        )}
+      </div>
+      {season.applicationBody && (
+        <div className="mt-2">
+          <Markdown body={season.applicationBody} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function NoOpenLeaguesCard({ signedIn }: { signedIn: boolean }) {
+  return (
+    <div className="rounded-lg border border-border bg-bg2 p-6">
+      <h2 className="font-display text-[20px] text-text-bright">
+        No leagues are taking teams right now.
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+        Registration opens before each season. Join the Discord to hear about it first, and if
+        somebody has already invited you to their team, the invitation is waiting in your inbox.
+      </p>
+      <div className="mt-5 flex flex-wrap gap-4 text-sm">
+        {DISCORD_INVITE && (
+          <a
+            href={DISCORD_INVITE}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-brand no-underline hover:text-text-bright"
+          >
+            Open Discord
+          </a>
+        )}
+        <Link to="/team-invitations" className="text-brand no-underline hover:text-text-bright">
+          Your team invitations
+        </Link>
+        {signedIn && (
+          <Link to="/my-applications" className="text-brand no-underline hover:text-text-bright">
+            My applications
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface ConfProps {
+  conf: string;
+  rulebookUrl: string | null;
+  myProfileId: number | null;
+  onSaved: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+function ConfApplications({ conf, rulebookUrl, myProfileId, onSaved, onDirtyChange }: ConfProps) {
   const [starting, setStarting] = useState(false);
 
-  const { data, isPending, error } = useQuery(queries.myApplications(conf));
+  const { data, isPending, error } = useQuery({
+    ...queries.myApplications(conf, myProfileId),
+    staleTime: 0,
+  });
   const applications = data ?? [];
 
   if (isPending) return <p className="text-text-dim">Loading your applications…</p>;
@@ -168,9 +361,6 @@ function ConfApplications({ conf, myProfileId, onSaved }: ConfProps) {
     return <ErrorLine message={`Couldn't load your applications: ${errorMessage(error)}`} />;
   }
 
-  // The read returns applications you submitted *or* are a member of, so the two are separated here:
-  // one you run, the other you were invited to and can only read. Withdrawing deletes, so nothing
-  // here has to hide a finished one; what is served is what is live.
   const live = applications.filter(a => a.submittedByProfileId === myProfileId);
   const asMember = applications.filter(a => a.submittedByProfileId !== myProfileId);
 
@@ -178,19 +368,15 @@ function ConfApplications({ conf, myProfileId, onSaved }: ConfProps) {
     <div className="flex flex-col gap-5">
       {live.length === 0 && !starting && (
         <div className="rounded-lg border border-border bg-bg2 p-5">
-          <h2 className="font-display text-[20px] text-text-bright">
-            START A TEAM
-          </h2>
-          {/* Says nothing about ownership. A new application starts with an empty roster and the
-              captain invites everybody — themselves included — and running the application is not a
-              role: it follows whoever created it. The readiness checklist names what is missing. */}
+          <h2 className="font-display text-[20px] text-text-bright">Start a team</h2>
           <p className="mt-2 text-sm text-text-secondary">
-            Nothing goes to the league until you submit it. You'll invite your players next — add
-            yourself too if you're playing.
+            Nothing goes to the league until you submit it. After saving your team details, add
+            yourself and invite your teammates.
           </p>
           <div className="mt-4">
             <ApplicationForm
               conf={conf}
+              onDirtyChange={onDirtyChange}
               onDone={message => {
                 setStarting(false);
                 onSaved(message);
@@ -205,17 +391,16 @@ function ConfApplications({ conf, myProfileId, onSaved }: ConfProps) {
           key={application.id}
           application={application}
           myProfileId={myProfileId}
+          applicationsOpen
+          listed={false}
+          rulebookUrl={rulebookUrl}
           onSaved={onSaved}
         />
       ))}
 
-      {/* Nothing here is actionable — an invitee answers in their inbox, not on the captain's page —
-          so these are one line each rather than full cards. */}
       {asMember.length > 0 && (
         <section>
-          <h2 className="font-heading text-sm text-text-bright">
-            Teams you're on
-          </h2>
+          <h2 className="font-heading text-sm text-text-bright">Teams you&apos;re on</h2>
           <ul className="mt-2 flex flex-col">
             {asMember.map(application => (
               <li
@@ -250,15 +435,14 @@ function ConfApplications({ conf, myProfileId, onSaved }: ConfProps) {
 
       {starting && live.length > 0 && (
         <div className="rounded-lg border border-border bg-bg2 p-5">
-          <h2 className="font-display text-[20px] text-text-bright">
-            ANOTHER TEAM
-          </h2>
+          <h2 className="font-display text-[20px] text-text-bright">Another team</h2>
           <p className="mt-2 text-sm text-text-secondary">
             One person can run more than one team, though you can only play for one of them.
           </p>
           <div className="mt-4">
             <ApplicationForm
               conf={conf}
+              onDirtyChange={onDirtyChange}
               onDone={message => {
                 setStarting(false);
                 onSaved(message);

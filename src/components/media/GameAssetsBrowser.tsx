@@ -709,7 +709,7 @@ export function GameAssetsBrowser({
         <div
           className={cn(
             "grid grid-cols-1 gap-3 lg:grid-cols-12",
-            fillViewport && "min-h-0 flex-1 grid-rows-[minmax(180px,1fr)_minmax(220px,1.4fr)] lg:grid-rows-1",
+            fillViewport && "min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1.4fr)] lg:grid-rows-1",
           )}
         >
           {fillViewport ? (
@@ -717,9 +717,9 @@ export function GameAssetsBrowser({
               {championListGrid}
             </ScrollArea>
           ) : (
-            <div className="max-h-[460px] overflow-y-auto rounded-lg border border-border bg-bg2/35 lg:col-span-5">
+            <ScrollArea className="max-h-[460px] overflow-hidden rounded-lg border border-border bg-bg2/35 lg:col-span-5 [&>[data-slot=scroll-area-viewport]]:max-h-[inherit] [&_[data-slot=scroll-area-viewport]>div]:block!">
               {championListGrid}
-            </div>
+            </ScrollArea>
           )}
 
           {activeChamp &&

@@ -1,17 +1,13 @@
 /**
- * A proposed team's details — name, tag, logo, colors, and a note to the staff.
+ * A proposed team's details: name, tag, logo, colors, org, social, experience, and note to staff.
  *
- * One form for both create and replace, because upstream takes **one document** for both: the same
- * strict seven keys, and `PUT` is a complete replacement rather than a patch. A new application
- * starts with an **empty roster** — the captain invites everybody, themselves included — so nothing
- * here says anything about who owns it.
- *
- * Saving a **rejected** application returns it to `draft` and clears the previous decision. That is
- * upstream's behavior, not something this form arranges, and it is the whole reason a rejection is
- * presented as "changes needed" — see `applyUi.tsx`.
+ * One form for both create and replace, because upstream takes one strict seven-key document for
+ * both. Rules and Discord ticket confirmations are preserved on save and now live directly in
+ * `ApplicationCard`'s submission panel so captains never have to reopen this form just to tick
+ * two checkboxes.
  */
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus } from "lucide-react";
 import { ColorField, ErrorLine, TeamStylePreview } from "../admin/adminUi";
@@ -48,42 +44,59 @@ interface Props {
   application?: TeamApplication | null;
   onDone: (message: string) => void;
   onCancel?: () => void;
+  /** Reports whether the form has unsaved edits, so callers can guard destructive navigation. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-/*
- * Both colors are required, so there is no clearing and no empty state to represent.
- *
- * The shared picker always reports a valid hex value. An application saved before colors were
- * required arrives with `null`, which seeds a default rather than an empty control.
- *
- * The hex-to-integer conversion and its pure-black nudge are `intFromHex` in the API layer, beside
- * the `hexFromInt` this form reads with — League Admin → Teams edits the same two columns and the
- * two forms must not disagree about what black means.
- */
-
-export function ApplicationForm({ conf, application = null, onDone, onCancel }: Props) {
+export function ApplicationForm({
+  conf,
+  application = null,
+  onDone,
+  onCancel,
+  onDirtyChange,
+}: Props) {
   const qc = useQueryClient();
   const isNew = application === null;
+  const formId = useId();
 
-  const [name, setName] = useState(application?.teamName ?? "");
-  const [code, setCode] = useState(application?.teamCode ?? "");
-  const [logo, setLogo] = useState(application?.logo ?? "");
-  const [primary, setPrimary] = useState(hexFromInt(application?.color ?? null, "#d20708"));
-  const [secondary, setSecondary] = useState(
-    hexFromInt(application?.colorSecondary ?? null, "#ffffff"),
-  );
-  const [message, setMessage] = useState(application?.applicantMessage ?? "");
+  const initialName = application?.teamName ?? "";
+  const initialCode = application?.teamCode ?? "";
+  const initialLogo = application?.logo ?? "";
+  const initialPrimary = hexFromInt(application?.color ?? null, "#d20708");
+  const initialSecondary = hexFromInt(application?.colorSecondary ?? null, "#ffffff");
+  const initialMessage = application?.applicantMessage ?? "";
 
-  // The supplementary questions live inside `applicationMetadata`, whose schema is this client's own —
-  // see `readApplicationDetails`. Read once into local state so the form is a form and not a series of
-  // lookups into an opaque object.
   const existing = application?.applicationMetadata ?? {};
   const seeded = readApplicationDetails(existing);
-  const [organization, setOrganization] = useState(seeded.organizationName ?? "");
-  const [twitter, setTwitter] = useState(seeded.twitter ?? "");
-  const [experience, setExperience] = useState(seeded.experience ?? "");
-  const [rulesRead, setRulesRead] = useState(seeded.rulesAcknowledged);
-  const [ticketOpened, setTicketOpened] = useState(seeded.ticketOpened);
+  const initialOrg = seeded.organizationName ?? "";
+  const initialTwitter = seeded.twitter ?? "";
+  const initialExperience = seeded.experience ?? "";
+
+  const [name, setName] = useState(initialName);
+  const [code, setCode] = useState(initialCode);
+  const [logo, setLogo] = useState(initialLogo);
+  const [primary, setPrimary] = useState(initialPrimary);
+  const [secondary, setSecondary] = useState(initialSecondary);
+  const [message, setMessage] = useState(initialMessage);
+  const [organization, setOrganization] = useState(initialOrg);
+  const [twitter, setTwitter] = useState(initialTwitter);
+  const [experience, setExperience] = useState(initialExperience);
+
+  const dirty =
+    name !== initialName ||
+    code !== initialCode ||
+    logo !== initialLogo ||
+    primary !== initialPrimary ||
+    secondary !== initialSecondary ||
+    message !== initialMessage ||
+    organization !== initialOrg ||
+    twitter !== initialTwitter ||
+    experience !== initialExperience;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => { onDirtyChange?.(false); };
+  }, [dirty, onDirtyChange]);
 
   const trimmedName = name.trim();
   const trimmedCode = code.trim();
@@ -95,20 +108,16 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
       const document = {
         name: trimmedName,
         code: trimmedCode,
-        // Upstream reads `null` as "no logo" and refuses an empty string, so an emptied box has to
-        // become `null`.
         logo: trimmedLogo === "" ? null : trimmedLogo,
         color: intFromHex(primary),
         colorSecondary: intFromHex(secondary),
-        // Merged over what was there rather than rebuilt: `PUT` replaces the whole application
-        // document, so a question this build doesn't know about would be erased by a save. See
-        // `writeApplicationDetails`.
+        // Preserve rulesAcknowledged, ticketOpened, and any unknown future metadata keys.
         applicationMetadata: writeApplicationDetails(existing, {
           organizationName: organization.trim() === "" ? null : organization.trim(),
           twitter: twitterUrl(twitter),
           experience: experience.trim() === "" ? null : experience.trim(),
-          rulesAcknowledged: rulesRead,
-          ticketOpened,
+          rulesAcknowledged: seeded.rulesAcknowledged,
+          ticketOpened: seeded.ticketOpened,
         }),
         message: trimmedMessage === "" ? null : trimmedMessage,
       };
@@ -137,7 +146,8 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         hint={`The full name, as it should appear in the standings. Up to ${APPLICATION_NAME_MAX} characters.`}
       >
         {field => (
-          <Input {...field}
+          <Input
+            {...field}
             value={name}
             onChange={e => setName(e.target.value)}
             maxLength={APPLICATION_NAME_MAX}
@@ -147,10 +157,11 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
 
       <SettingsRow
         label="Tag"
-        hint={`The short form used on scoreboards and brackets, e.g. “TSM”. Up to ${APPLICATION_CODE_MAX} characters, capitalized however you like, and it has to be unique in this league.`}
+        hint={`The short form used on scoreboards and brackets, e.g. "TSM". Up to ${APPLICATION_CODE_MAX} characters, capitalized however you like, and it has to be unique in this league.`}
       >
         {field => (
-          <Input {...field}
+          <Input
+            {...field}
             value={code}
             onChange={e => setCode(e.target.value)}
             maxLength={APPLICATION_CODE_MAX}
@@ -172,26 +183,40 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
       </SettingsRow>
 
       <SettingsRow
-        label="Primary Color"
+        label="Primary color"
         hint="Your team's main color. Required."
       >
-        <ColorField id="primary-color" label="Primary color" value={primary} onChange={setPrimary} />
+        <ColorField
+          id={`${formId}-primary-color`}
+          label="Primary color"
+          value={primary}
+          onChange={setPrimary}
+        />
       </SettingsRow>
 
       <SettingsRow
-        label="Secondary Color"
+        label="Secondary color"
         hint="Your team's accent color. Required."
       >
-        <ColorField id="secondary-color" label="Secondary color" value={secondary} onChange={setSecondary} />
+        <ColorField
+          id={`${formId}-secondary-color`}
+          label="Secondary color"
+          value={secondary}
+          onChange={setSecondary}
+        />
       </SettingsRow>
 
-      {/* Drawn from the same gradient recipe the site uses, so what reads badly here reads badly on
-          the standings too — which is the moment to change it, not after publication. */}
       <SettingsRow
         label="Preview"
         hint="How the pair reads on your badge and across a team card. Updates as you type."
       >
-        <TeamStylePreview name={name} code={code} logo={logo} primary={primary} secondary={secondary} />
+        <TeamStylePreview
+          name={name}
+          code={code}
+          logo={logo}
+          primary={primary}
+          secondary={secondary}
+        />
       </SettingsRow>
 
       <SettingsRow
@@ -199,7 +224,8 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         hint="The org behind the team, if there is one."
       >
         {field => (
-          <Input {...field}
+          <Input
+            {...field}
             value={organization}
             onChange={e => setOrganization(e.target.value)}
             maxLength={ORGANIZATION_NAME_MAX}
@@ -211,19 +237,21 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         label="Twitter / X"
         hint="A link or a handle. Optional, and it's for the league to find you, not a requirement to have one."
       >
-        <Input
-          value={twitter}
-          onChange={e => setTwitter(e.target.value)}
-          maxLength={TWITTER_URL_MAX}
-          placeholder="@yourteam"
-          aria-label="Twitter or X account"
-        />
-        {/* Shown because the field rewrites what was typed: a bare handle becomes a URL, and seeing
-            that before saving is better than discovering it afterwards. */}
-        {twitterUrl(twitter) !== null && twitterUrl(twitter) !== twitter.trim() && (
-          <p className="mt-1.5 font-mono text-xs text-text-dim">
-            Saved as {twitterUrl(twitter)}
-          </p>
+        {field => (
+          <>
+            <Input
+              {...field}
+              value={twitter}
+              onChange={e => setTwitter(e.target.value)}
+              maxLength={TWITTER_URL_MAX}
+              placeholder="@yourteam"
+            />
+            {twitterUrl(twitter) !== null && twitterUrl(twitter) !== twitter.trim() && (
+              <p className="mt-1.5 font-mono text-xs text-text-dim">
+                Saved as {twitterUrl(twitter)}
+              </p>
+            )}
+          </>
         )}
       </SettingsRow>
 
@@ -232,7 +260,8 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         hint="Other leagues you've played, placements, how long the org has been around, etc. Optional."
       >
         {field => (
-          <Textarea {...field}
+          <Textarea
+            {...field}
             value={experience}
             onChange={e => setExperience(e.target.value)}
             maxLength={EXPERIENCE_MAX}
@@ -246,42 +275,14 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         hint="Anything staff should know while reviewing. Optional."
       >
         {field => (
-          <Textarea {...field}
+          <Textarea
+            {...field}
             value={message}
             onChange={e => setMessage(e.target.value)}
             maxLength={APPLICATION_MESSAGE_MAX}
             rows={3}
           />
         )}
-      </SettingsRow>
-
-      {/*
-        Required to **submit**, not to save. A draft is allowed to be half-finished — that is what a
-        draft is for — but an application sent to staff has to carry a real acknowledgement, so the
-        blocker for this lives beside the Submit button in `ApplicationCard` rather than disabling
-        Save here. Ticking it and never saving would also be meaningless, since the box *is* the
-        stored answer.
-
-        The link is the league's own `rulebookUrl`, carried on the open-seasons list this page
-        already loads — see `RulesAcknowledgement`. It deliberately does **not** route through
-        `/info?conf=`: an unlisted season cannot be selected there, and teaching the site-wide season
-        param to accept one so this link could work meant letting it name a league with no teams and
-        no name for the selector.
-      */}
-      <SettingsRow label="League rules">
-        <RulesAcknowledgement
-          conf={conf}
-          checked={rulesRead}
-          onChange={setRulesRead}
-        />
-      </SettingsRow>
-
-      {/* Same rules as the acknowledgement above: stored on save, required to submit, and the box is
-          the record. Staff run team applications through a Discord ticket, and the site has no way to
-          see whether one exists — so this is the applicant's word, and the readiness checklist on the
-          card is what holds Submit until they give it. */}
-      <SettingsRow label="Discord ticket">
-        <TicketAcknowledgement checked={ticketOpened} onChange={setTicketOpened} />
       </SettingsRow>
 
       <div className="flex gap-2">
@@ -296,11 +297,10 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
         )}
       </div>
 
-      {/* Says nothing about who owns the team. The roster starts empty and every member — the
-          captain included — arrives through an invitation, so nothing here is decided by saving. */}
       {isNew && (
         <p className="mt-2 text-xs text-text-dim">
-          Nothing is sent to the league until you submit it. You can invite your players next.
+          Nothing is sent to the league until you submit it. You can build your roster and confirm
+          the rules next.
         </p>
       )}
 
@@ -310,51 +310,48 @@ export function ApplicationForm({ conf, application = null, onDone, onCancel }: 
 }
 
 /**
- * The rules confirmation, pointed at the league's own rulebook.
- *
- * The URL rides on `GET /tournaments/applications/open` — the same list the page above reads to
- * decide which seasons are taking teams, so this costs no request of its own and the query is
- * already warm. It used to come from public `GET /:conf/info`, which was **published-only**: a
- * league that filled its rulebook in and left its Info page a draft showed every applicant no link
- * at all, indistinguishable from a league that had never set one. Upstream now serves the field
- * here regardless of publication, so `null` means exactly one thing — the league named no rulebook.
- *
- * Two degradations, both deliberate:
- *
- *  - **While the read is in flight** the checkbox is offered anyway, unlinked. Blocking it would gate
- *    the whole form on a request that has nothing to do with the answer.
- *  - **With no link** the confirmation stays and says where to ask. Refusing to let anybody apply
- *    because a league admin hasn't filled in a field is the league's mistake landing on the
- *    applicant, and the acknowledgement is still an accurate record of what they were shown.
- *    League Admin → Team Applications warns the person who can actually fix it.
+ * The rules confirmation, pointed at the league's rulebook.
+ * Accepts an explicit `rulebookUrl` when already loaded (such as from `/applications/mine`),
+ * otherwise reads it from the warm `openApplicationSeasons` query.
  */
-function RulesAcknowledgement({
+export function RulesAcknowledgement({
   conf,
+  rulebookUrl,
   checked,
+  disabled,
   onChange,
 }: {
   conf: string;
+  rulebookUrl?: string | null;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  const { data: seasons, isPending } = useQuery(queries.openApplicationSeasons());
-  const rulebook = seasons?.find(season => season.conf === conf)?.rulebookUrl ?? null;
+  const { data: seasons, isPending } = useQuery({
+    ...queries.openApplicationSeasons(),
+    enabled: rulebookUrl === undefined,
+  });
+  const resolved =
+    rulebookUrl !== undefined
+      ? rulebookUrl
+      : (seasons?.find(season => season.conf === conf)?.rulebookUrl ?? null);
 
   return (
-    <>
+    <div>
       <label className="flex cursor-pointer items-start gap-2.5 text-sm text-text">
         <Checkbox
           checked={checked}
+          disabled={disabled}
           onCheckedChange={v => onChange(v === true)}
           className="mt-0.5 shrink-0"
         />
         <span>
           I have read all{" "}
-          {rulebook === null ? (
+          {resolved === null ? (
             <>CCS rules and procedures</>
           ) : (
             <a
-              href={rulebook}
+              href={resolved}
               target="_blank"
               rel="noopener noreferrer"
               className="text-brand no-underline hover:text-text-bright"
@@ -362,37 +359,36 @@ function RulesAcknowledgement({
               CCS rules and procedures
             </a>
           )}{" "}
-          and acknowledge that failure to oblige with the rules can result in punishment.
+          and acknowledge that failure to follow the rules can result in punishment.
         </span>
       </label>
-      {rulebook === null && !isPending && (
+      {resolved === null && (rulebookUrl !== undefined || !isPending) && (
         <p className="mt-1.5 text-xs text-text-dim">
-          This league hasn't linked a rulebook. Ask staff on Discord for a copy before you confirm.
+          This league hasn&apos;t linked a rulebook yet. Ask staff on Discord for a copy before you
+          confirm.
         </p>
       )}
-    </>
+    </div>
   );
 }
 
 /**
  * The Discord ticket confirmation.
- *
- * The wording is a question on purpose — it is the instruction as much as the acknowledgement, and the
- * person who has not opened a ticket needs to be told where to go, not only asked. "The discord" links
- * to the server invite when the deployment has one configured (`lib/siteLinks.ts`); without one the
- * text stands on its own, same as the rulebook fallback above.
  */
-function TicketAcknowledgement({
+export function TicketAcknowledgement({
   checked,
+  disabled,
   onChange,
 }: {
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <label className="flex cursor-pointer items-start gap-2.5 text-sm text-text">
       <Checkbox
         checked={checked}
+        disabled={disabled}
         onCheckedChange={v => onChange(v === true)}
         className="mt-0.5 shrink-0"
       />
@@ -405,15 +401,14 @@ function TicketAcknowledgement({
             rel="noopener noreferrer"
             className="text-brand no-underline hover:text-text-bright"
           >
-            the discord
+            the Discord
           </a>
         ) : (
-          <>the discord</>
+          <>the Discord</>
         )}{" "}
-        under the <span className="font-mono text-[13px]">#ticket-questions</span> tab? If not, please
-        go there and click the team apps button.
+        under the <span className="font-mono text-[13px]">#ticket-questions</span> tab? If not,
+        please go there and click the team apps button.
       </span>
     </label>
   );
 }
-

@@ -21,6 +21,7 @@
 
 /* ── Theme Variables ── */
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #010101; --bg2: #0d0d0d; --bg3: #141414; --bg-input: #1a1a1a;
   --border: #1e1e1e; --border2: #2a2a2a; --border3: #222;
   --text: #d1d2d4; --text-bright: #fff; --text-secondary: #999;
@@ -50,6 +51,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #f5f5f5; --bg2: #fff; --bg3: #fafafa; --bg-input: #f0f0f0;
   --border: #e0e0e0; --border2: #d0d0d0; --border3: #ddd;
   --text: #1a1a1a; --text-bright: #111; --text-secondary: #666;
@@ -173,6 +175,18 @@
    */
   #root {
     width: 100%;
+  }
+  /*
+   * Standard scrollbar colors for browsers without `::-webkit-scrollbar` (Firefox). Scoped behind
+   * `@supports not` so Chromium keeps its 6px webkit rules instead of switching to OS-styled
+   * standard scrollbars, and kept in `@layer base` so `[scrollbar-width:none]` and Radix
+   * `ScrollArea` still override it.
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border3) var(--bg);
+    }
   }
 }
 ::selection { background: var(--brand); color: #fff; }

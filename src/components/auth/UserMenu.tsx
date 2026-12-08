@@ -13,7 +13,7 @@ import { useAdminAccess } from "../../lib/adminAccess";
 import { useAuth } from "../../lib/authContext";
 import { CONTENT_ROLE, PRODUCTION_ROLE } from "../../lib/api";
 import { useHasLiveApplication } from "../../hooks/useMyApplications";
-import { useHasInvitations } from "../../hooks/useInvitations";
+import { useInvitationSummary } from "../../hooks/useInvitations";
 import { PlayerAvatar } from "../players/PlayerIdentity";
 import {
   DropdownMenu,
@@ -39,29 +39,20 @@ export type MenuEntry =
     onSelect?: () => void;
     disabled?: boolean;
     title?: string;
+    /** Optional pending count pill shown beside the menu item label. */
+    badge?: number;
   };
 
 interface EntryOpts {
   profileId: number | null;
   logout: () => Promise<void>;
   linkRiot: () => Promise<void>;
-  /** `useAuth().canLinkRiot` — the local switch and the deployment's RSO configuration, resolved. */
   canLinkRiot: boolean;
-  /**
-   * `useHasLiveApplication()`: whether the member is running a team application in a season that is
-   * still taking them. Offers the way back to it; the Apply Now button beside the menu reads as a way
-   * to start one, and a started application was otherwise hard to find again.
-   */
   hasApplication: boolean;
   hasInvitations: boolean;
+  pendingInvitations?: number;
   isSiteAdmin: boolean;
-  /**
-   * Whether to offer the writers' portal. Already OR'd with site admin by the caller, matching the
-   * API's `content` guard — which lets an admin through, since they could grant themselves the role
-   * in one request anyway.
-   */
   canEditContent: boolean;
-  /** Whether to offer `/media` (`admin`, `production`, or `content`). */
   canAccessMedia: boolean;
 }
 
@@ -85,6 +76,7 @@ export function accountMenuEntries({
   canLinkRiot,
   hasApplication,
   hasInvitations,
+  pendingInvitations = 0,
   isSiteAdmin,
   canEditContent,
   canAccessMedia,
@@ -92,16 +84,17 @@ export function accountMenuEntries({
 }: EntryOpts): MenuEntry[] {
   return [
     ...(profileId ? [{ kind: "item" as const, label: "View Profile", icon: UserRound, to: playerPath(profileId) }] : []),
-    // Only while there is one to return to: the row disappears with the application, or when intake
-    // closes on it. Its own page rather than `/register`: that page is built around starting a team,
-    // and somebody coming back to check on one they already sent wants every league's cards in one
-    // place with no form in the way.
     ...(hasApplication
       ? [{ kind: "item" as const, label: "My Applications", icon: ClipboardList, to: "/my-applications" }]
       : []),
-    // Include answered invitations; the inbox remains useful for reviewing a past response.
     ...(hasInvitations
-      ? [{ kind: "item" as const, label: "Team Invitations", icon: Inbox, to: "/team-invitations" }]
+      ? [{
+          kind: "item" as const,
+          label: "Team Invitations",
+          icon: Inbox,
+          to: "/team-invitations",
+          ...(pendingInvitations > 0 ? { badge: pendingInvitations } : {}),
+        }]
       : []),
     { kind: "item", label: "My Predictions", icon: Coins, to: "/my-predictions" },
     { kind: "item", label: "Settings", icon: Settings, to: "/settings" },
@@ -144,7 +137,7 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
   const { logout, linkRiot, canLinkRiot, hasRole, profile } = useAuth();
   const { isSiteAdmin } = useAdminAccess();
   const hasApplication = useHasLiveApplication();
-  const hasInvitations = useHasInvitations();
+  const { hasInvitations, pendingCount: pendingInvitations } = useInvitationSummary();
 
   const entries = accountMenuEntries({
     profileId: profile?.id ?? null,
@@ -153,6 +146,7 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
     canLinkRiot,
     hasApplication,
     hasInvitations,
+    pendingInvitations,
     isSiteAdmin,
     canEditContent: isSiteAdmin || hasRole(CONTENT_ROLE),
     canAccessMedia: isSiteAdmin || hasRole(PRODUCTION_ROLE, CONTENT_ROLE),
@@ -167,6 +161,14 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
         {/* 20px, so the trigger stays the height of the outlined and filled buttons beside it. */}
         <PlayerAvatar src={avatar} size="small" className="size-5" />
         <span className="max-w-[7rem] lg:max-w-[10rem] truncate">{name}</span>
+        {pendingInvitations > 0 && (
+          <span
+            aria-label={`${pendingInvitations} pending team ${pendingInvitations === 1 ? "invitation" : "invitations"}`}
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 font-mono text-[10px] font-semibold leading-none text-white"
+          >
+            {pendingInvitations}
+          </span>
+        )}
         <ChevronDown
           size={14}
           aria-hidden="true"
@@ -179,15 +181,19 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
           if (entry.kind === "divider") return <DropdownMenuSeparator key={`divider-${i}`} />;
           const Icon = entry.icon;
           const glyph = Icon && <Icon size={15} aria-hidden="true" className="shrink-0" />;
+          const pill = entry.badge !== undefined && entry.badge > 0 && (
+            <span className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1.5 font-mono text-[10px] font-semibold leading-none text-white">
+              {entry.badge}
+            </span>
+          );
 
-          // A navigation is a real link, not a button that navigates: middle-click and "copy link
-          // address" should work on it like anywhere else in the nav.
           if (entry.to && !entry.disabled) {
             return (
               <DropdownMenuItem key={entry.label} asChild className={ITEM}>
                 <Link to={entry.to} title={entry.title}>
                   {glyph}
                   {entry.label}
+                  {pill}
                 </Link>
               </DropdownMenuItem>
             );
@@ -203,6 +209,7 @@ export function UserMenu({ name, avatar }: { name: string; avatar: string | null
             >
               {glyph}
               {entry.label}
+              {pill}
             </DropdownMenuItem>
           );
         })}

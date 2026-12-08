@@ -6,7 +6,7 @@ import { CONTENT_ROLE, PRODUCTION_ROLE } from "../../lib/api";
 import { queries } from "../../lib/queries";
 import { DISCORD_INVITE } from "../../lib/siteLinks";
 import { useHasLiveApplication } from "../../hooks/useMyApplications";
-import { useHasInvitations } from "../../hooks/useInvitations";
+import { useInvitationSummary } from "../../hooks/useInvitations";
 import { PlayerAvatar } from "../players/PlayerIdentity";
 import { accountMenuEntries, UserMenu } from "./UserMenu";
 
@@ -89,7 +89,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
     : home?.applicationsOpen === true;
   // For the drawer's flat copy of the account menu. `UserMenu` reads it itself on desktop.
   const hasApplication = useHasLiveApplication();
-  const hasInvitations = useHasInvitations();
+  const { hasInvitations, pendingCount: pendingInvitations } = useInvitationSummary();
 
   // Render nothing until the first /auth/me settles. A "Log in" button that flips to the
   // user's name a moment later reads as a bug, and the check is fast enough to just wait.
@@ -166,6 +166,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
           canLinkRiot,
           hasApplication,
           hasInvitations,
+          pendingInvitations,
           isSiteAdmin,
           canEditContent,
           canAccessMedia,
@@ -176,6 +177,11 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
           const Icon = entry.icon;
           const glyph = Icon && <Icon size={15} aria-hidden="true" className="shrink-0" />;
           const state = entry.disabled ? "opacity-50 cursor-default" : "cursor-pointer";
+          const pill = entry.badge !== undefined && entry.badge > 0 && (
+            <span className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1.5 font-mono text-[10px] font-semibold leading-none text-white">
+              {entry.badge}
+            </span>
+          );
 
           if (entry.to && !entry.disabled) {
             return (
@@ -188,6 +194,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
               >
                 {glyph}
                 {entry.label}
+                {pill}
               </Link>
             );
           }
@@ -202,6 +209,7 @@ export function AuthControl({ variant = "nav", onNavigate }: Props) {
             >
               {glyph}
               {entry.label}
+              {pill}
             </button>
           );
         })}

@@ -6,6 +6,7 @@ import { AuthControl } from "../auth/AuthControl";
 import { SeasonPicker } from "../league/SeasonPicker";
 import { useAdminAccess } from "../../lib/adminAccess";
 import { useLeague, useSeasonLink } from "../../lib/leagueContext";
+import { useInvitationSummary } from "../../hooks/useInvitations";
 import { TABS, tabForPathname, visibleTabs } from "../../lib/tabs";
 import { SiteSearchTrigger } from "../search/SiteSearch";
 import { useSiteSearch } from "../search/searchContext";
@@ -38,7 +39,19 @@ function CcsBrand({ compact = false, onNavigate }: { compact?: boolean; onNaviga
  */
 // `/predictions/` with the slash: Open and Results are seasonal, while prediction detail, the leaderboard
 // and your own predictions are cross-season.
-const SEASONLESS_PREFIXES = ["/settings", "/setup", "/players/", "/admin", "/league/", "/news", "/predictions/", "/my-predictions"];
+const SEASONLESS_PREFIXES = [
+  "/settings",
+  "/setup",
+  "/players/",
+  "/admin",
+  "/league/",
+  "/news",
+  "/predictions/",
+  "/my-predictions",
+  "/register",
+  "/my-applications",
+  "/team-invitations",
+];
 const SEASONAL_PATHS = ["/predictions/results"];
 
 /**
@@ -70,6 +83,7 @@ export function NavBar({ isMobile }: Props) {
   // Straight to the newest league you administer; the picker inside switches between them. Absent
   // for everyone else, which is every signed-out visitor and every non-admin.
   const { leagues } = useAdminAccess();
+  const { pendingCount: pendingInvitations } = useInvitationSummary();
   const adminConf = leagues[0]?.conf;
   const onLeagueAdmin = pathname.startsWith("/league/");
 
@@ -107,7 +121,25 @@ export function NavBar({ isMobile }: Props) {
               select inside is `w-full` so it actually follows; `body` carries the floor below which
               the page scrolls sideways instead. */}
           {season && <div className="min-w-0 text-[10px]">{season}</div>}
-          <button ref={menuButton} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)} className="bg-transparent border-none cursor-pointer p-2 flex flex-col gap-1 shrink-0">
+          <button
+            ref={menuButton}
+            aria-label={
+              open
+                ? "Close menu"
+                : pendingInvitations > 0
+                  ? `Open menu (${pendingInvitations} pending team ${pendingInvitations === 1 ? "invitation" : "invitations"})`
+                  : "Open menu"
+            }
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="relative bg-transparent border-none cursor-pointer p-2 flex flex-col gap-1 shrink-0"
+          >
+            {pendingInvitations > 0 && !open && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1 top-1 size-2 rounded-full bg-brand"
+              />
+            )}
             {[0, 1, 2].map(idx => (
               <span
                 key={idx}

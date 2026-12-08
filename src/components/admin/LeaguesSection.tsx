@@ -27,8 +27,9 @@
  */
 
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, EyeOff, Globe, Lock, LockOpen, Plus } from "lucide-react";
+import { AlertCircle, Check, EyeOff, Globe, Lock, LockOpen, Plus } from "lucide-react";
 import { ReadOnlyValue, SettingsRow } from "../settings/SettingsSection";
 import { ConfirmButton } from "../ConfirmButton";
 import { toast } from "sonner";
@@ -184,8 +185,17 @@ function LeagueForm({ league, existing, onSaved, onCreated }: FormProps) {
   });
 
   // Intake, as the row reports it. `undefined` is a deployment older than the column, and a toggle
-  // rendered over it would claim a state nobody knows — so that case gets a caption, not a button.
+  // rendered over it would claim a state nobody knows, so that case gets a caption, not a button.
   const open = league?.applicationsOpen;
+
+  // Read draft Info for hidden leagues so site admins see a pre-flight notice before opening intake
+  // if the rulebook or application notes are still missing.
+  const { data: infoDraft } = useQuery({
+    ...queries.manageLeagueInfo(league?.conf ?? ""),
+    enabled: league !== null && !listed,
+  });
+  const missingRulebook = !listed && infoDraft !== undefined && !infoDraft?.rulebookUrl;
+  const missingNotes = !listed && infoDraft !== undefined && !infoDraft?.applicationBody;
 
   const intake = useMutation({
     mutationFn: (next: boolean) => setApplicationsOpen(league?.conf ?? "", next),
@@ -351,6 +361,37 @@ function LeagueForm({ league, existing, onSaved, onCreated }: FormProps) {
               </div>
             )}
             <ErrorLine message={intakeError} />
+            {(missingRulebook || missingNotes) && (
+              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ccs-orange">
+                <AlertCircle size={13} aria-hidden="true" className="shrink-0" />
+                <span>
+                  Pre-flight check:{" "}
+                  {[
+                    missingRulebook && "no rulebook link set",
+                    missingNotes && "no application notes written",
+                  ]
+                    .filter(Boolean)
+                    .join(" and ")}
+                  .
+                </span>
+                {missingRulebook && (
+                  <Link
+                    to={`/league/${encodeURIComponent(league.conf)}/admin/info`}
+                    className="text-brand no-underline hover:underline"
+                  >
+                    Set rulebook
+                  </Link>
+                )}
+                {missingNotes && (
+                  <Link
+                    to={`/league/${encodeURIComponent(league.conf)}/admin/applications`}
+                    className="text-brand no-underline hover:underline"
+                  >
+                    Write intake notes
+                  </Link>
+                )}
+              </p>
+            )}
           </SettingsRow>
 
           <SettingsRow

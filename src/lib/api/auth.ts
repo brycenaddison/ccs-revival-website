@@ -168,6 +168,30 @@ export const ANONYMOUS: Identity = {
   accountVerification: NO_VERIFICATION,
 };
 
+const RETURN_TO_MAX = 512;
+
+/**
+ * Validates a relative site path for post-login redirection.
+ * Rejects external URLs, protocol-relative URLs, control characters, and auth/setup loops.
+ */
+export function safeReturnTo(path: string | null | undefined): string | null {
+  if (typeof path !== "string") return null;
+  const trimmed = path.trim();
+  if (trimmed.length === 0 || trimmed.length > RETURN_TO_MAX) return null;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) return null;
+  if (/[\r\n\0]/.test(trimmed)) return null;
+  if (
+    trimmed === "/login" ||
+    trimmed.startsWith("/login?") ||
+    trimmed === "/setup" ||
+    trimmed.startsWith("/setup?") ||
+    trimmed.startsWith("/auth/")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 /**
  * Where the login control points.
  *
@@ -175,7 +199,11 @@ export const ANONYMOUS: Identity = {
  * fetch. The browser has to follow the redirect chain to Discord's consent screen, and the
  * `oauth_state` cookie the callback validates against is only set on a document request.
  */
-export const loginUrl = (): string => `${API_BASE}/auth/discord/login`;
+export const loginUrl = (returnTo?: string | null): string => {
+  const safe = safeReturnTo(returnTo);
+  if (!safe || safe === "/") return `${API_BASE}/auth/discord/login`;
+  return `${API_BASE}/auth/discord/login?${new URLSearchParams({ returnTo: safe }).toString()}`;
+};
 
 /**
  * Where the Riot-link popup goes.

@@ -18,6 +18,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { queryRoots } from "./queries";
+import { clearReturnTo, saveReturnTo } from "./authReturnTo";
 import {
   ANONYMOUS,
   auth,
@@ -127,6 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.removeQueries({ predicate: query => query.queryKey[0] === "predictions" &&
         ["private", "manage", "settings"].includes(String(query.queryKey[1])) && query.queryKey[2] !== profileId });
       queryClient.removeQueries({ queryKey: queryRoots.media });
+      queryClient.removeQueries({ queryKey: queryRoots.applications });
+      queryClient.removeQueries({ queryKey: queryRoots.invitations });
       lastProfileId.current = profileId;
     }
   }, [identity.profile?.id, queryClient]);
@@ -155,7 +158,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(() => read(), [read]);
 
   const login = useCallback(() => {
-    window.location.assign(auth.loginUrl());
+    const here = `${window.location.pathname}${window.location.search}`;
+    const target = saveReturnTo(here);
+    window.location.assign(auth.loginUrl(target));
   }, []);
 
   const canLinkRiot = RIOT_LINKING_ENABLED && identity.accountVerification.rso;
@@ -211,6 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Swallow the failure deliberately: the cookie may already be gone, and leaving the UI
     // in a signed-in state when the user asked to leave is the worse outcome.
     try { await end(); } catch { /* fall through to clearing local state */ }
+    clearReturnTo();
     setIdentity(ANONYMOUS);
     setError(null);
   }, []);
